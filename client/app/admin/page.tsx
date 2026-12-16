@@ -26,10 +26,11 @@ export default function AdminPage() {
   return (
     <div className="route-page admin-page">
       <div className="page-heading"><div><p className="eyebrow">MAZMUNNI BOSHQARISH</p><h1>O‘qituvchi va admin paneli</h1><p className="muted">Darslar, masalalar va nashr holatini bir joyda boshqaring.</p></div><span className="admin-access"><ShieldCheck size={16} /> Kelajakdagi boshqaruv tuzilmasi</span></div>
+      <p className="form-note" role="note">Bu sahifa faqat prototip: nashr holati va o‘zgarishlar serverda saqlanmaydi. MVP da kontent boshqaruvi hali mavjud emas.</p>
       <section className="admin-stats-grid">
         <article className="card admin-stat"><span className="admin-stat-icon violet"><BookOpen size={19} /></span><div><p className="eyebrow">AKADEMIYA</p><strong>50</strong><small>5 bosqich · 10 dars</small></div><Link href="/academy" aria-label="Akademiyani ochish"><ArrowRight size={16} /></Link></article>
         <article className="card admin-stat"><span className="admin-stat-icon amber"><Puzzle size={19} /></span><div><p className="eyebrow">MASALALAR</p><strong>50</strong><small>5 bosqich · 10 masala</small></div><Link href="/puzzles" aria-label="Masalalarni ochish"><ArrowRight size={16} /></Link></article>
-        <article className="card admin-stat"><span className="admin-stat-icon green"><Layers3 size={19} /></span><div><p className="eyebrow">LIGALAR</p><strong>1</strong><small>Faol haftalik liga</small></div><Link href="/leagues" aria-label="Ligalarni ochish"><ArrowRight size={16} /></Link></article>
+        <article className="card admin-stat"><span className="admin-stat-icon green"><Layers3 size={19} /></span><div><p className="eyebrow">LIGALAR</p><strong>—</strong><small>Serverdan olinmaydi</small></div><Link href="/leagues" aria-label="Ligalarni ochish"><ArrowRight size={16} /></Link></article>
       </section>
 
       <section className="admin-workspace card">

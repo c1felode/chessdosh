@@ -4,21 +4,19 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import {
-  ArrowDownRight, ArrowRight, Crown, Flame, Gamepad2, GraduationCap,
-  Handshake, History, ShieldCheck, Sparkles, Swords, Target, Timer, Trophy, Zap,
+  ArrowRight, Crown, Gamepad2, GraduationCap,
+  Handshake, History, Sparkles, Swords, Target, Timer, Trophy, Zap,
 } from "lucide-react";
-import { defaultRecentModes, parseRecentModes, recentGames, recentModesSnapshot, recordRecentMode, subscribeRecentModes } from "../src/data/catalog";
-import { MiniBoard } from "./ui/mini-board";
+import { defaultRecentModes, parseRecentModes, recentModesSnapshot, recordRecentMode, subscribeRecentModes } from "../src/data/catalog";
+import { useAccount } from "./ui/ui-providers";
+import { useRatings } from "./ui/use-ratings";
 
 const modeIcons = { zap: Zap, timer: Timer, hourglass: Timer };
-const outcomes = {
-  win: { label: "G‘alaba", icon: ArrowDownRight },
-  loss: { label: "Mag‘lubiyat", icon: ArrowRight },
-  draw: { label: "Durang", icon: ShieldCheck },
-} as const;
 
 export default function HomePage() {
   const router = useRouter();
+  const { account } = useAccount();
+  const { ratings, error: ratingsError } = useRatings();
   const recentModesRaw = useSyncExternalStore(subscribeRecentModes, recentModesSnapshot, () => "");
   const modes = useMemo(() => parseRecentModes(recentModesRaw), [recentModesRaw]);
   const [selectedModeId, setSelectedModeId] = useState<string | null>(null);
@@ -53,8 +51,9 @@ export default function HomePage() {
               <p className="eyebrow">BUGUNGI MASHG‘ULOT</p>
               <h2>Har bir yurish sizni kuchaytiradi</h2>
             </div>
-            <div className="rating-pill"><span className="rating-dot" /> 1,248 <span className="muted">Blits reytingi</span></div>
+            <div className="rating-pill"><span className="rating-dot" /> {ratings?.BLITZ ?? "—"} <span className="muted">Blits reytingi</span></div>
           </div>
+          {ratingsError && <p className="error" role="alert">{ratingsError}</p>}
 
           <section className="card quick-play-card">
             <div className="section-heading">
@@ -64,6 +63,7 @@ export default function HomePage() {
             <div className="recent-mode-grid">
               {modes.map((mode) => {
                 const Icon = modeIcons[mode.icon];
+                const modeRating = mode.pool === "bullet" ? ratings?.BULLET : mode.pool === "rapid" ? ratings?.RAPID : ratings?.BLITZ;
                 return (
                   <button
                     className={`mode-card${selectedMode.id === mode.id ? " selected" : ""}`}
@@ -73,7 +73,7 @@ export default function HomePage() {
                   >
                     <span className="mode-icon"><Icon size={19} /></span>
                     <span className="mode-copy"><strong>{mode.title}</strong><small>{mode.timeControl} · {mode.pool === "bullet" ? "Bullet" : mode.pool === "rapid" ? "Rapid" : "Blits"}</small></span>
-                    <span className="mode-rating">{mode.rating}</span>
+                    <span className="mode-rating">{account ? modeRating ?? "…" : "—"}</span>
                   </button>
                 );
               })}
@@ -123,49 +123,31 @@ export default function HomePage() {
               <Link className="subtle-link" href="/play"><History size={16} /> Barchasi</Link>
             </div>
             <div className="game-history-list">
-              {recentGames.map((game) => {
-                const result = outcomes[game.result];
-                const ResultIcon = result.icon;
-                return (
-                  <article className="game-history-item" key={game.id}>
-                    <MiniBoard fen={game.fen} />
-                    <div className="game-details">
-                      <div className="game-opponent"><strong>{game.opponent}</strong><span className="rating-mini">{game.rating}</span></div>
-                      <div className="game-outcome-row">
-                        <span className={`result-badge ${game.result}`}><ResultIcon size={13} /> {result.label}</span>
-                        <span className="accuracy"><Target size={12} /> {game.accuracy}%</span>
-                      </div>
-                      <small>{game.playedAt}</small>
-                    </div>
-                    <button className="icon-button review-button" aria-label={`${game.opponent} bilan o‘yinni ochish`} onClick={() => router.push("/play")}>
-                      <ArrowRight size={16} />
-                    </button>
-                  </article>
-                );
-              })}
+              <div className="empty-state">
+                <History size={21} />
+                <strong>{account ? "O‘yinlar tarixi hozircha ko‘rsatilmaydi" : "O‘yinlar tarixini saqlash uchun kiring"}</strong>
+                <small>Serverda saqlangan partiyalar ro‘yxati keyingi bosqichda ulanadi.</small>
+                {account
+                  ? <Link className="text-button" href="/play">Yangi partiya boshlash <ArrowRight size={14} /></Link>
+                  : <button className="text-button" onClick={() => window.dispatchEvent(new Event("chessdosh:open-auth"))}>Kirish <ArrowRight size={14} /></button>}
+              </div>
             </div>
-            <Link className="full-width-link" href="/play">O‘yinlar tarixini ochish <ArrowRight size={16} /></Link>
           </section>
 
           <section className="card weekly-card">
             <div className="section-heading">
-              <div><p className="eyebrow">HAFTALIK LIGA</p><h2>Bronza ligasi</h2></div>
+              <div><p className="eyebrow">SIZNING REYTINGLARINGIZ</p><h2>Jonli reyting</h2></div>
               <span className="league-emblem"><Crown size={18} /></span>
             </div>
             <div className="league-mini-stats">
-              <div><span>O‘rningiz</span><strong>#5</strong></div>
-              <div><span>Haftalik XP</span><strong>1,020</strong></div>
-              <div><span>Yakunlanishiga</span><strong>3 kun</strong></div>
+              <div><span>Bullet</span><strong>{ratings?.BULLET ?? "—"}</strong></div>
+              <div><span>Blits</span><strong>{ratings?.BLITZ ?? "—"}</strong></div>
+              <div><span>Rapid</span><strong>{ratings?.RAPID ?? "—"}</strong></div>
             </div>
-            <div className="progress-track"><span style={{ width: "62%" }} /></div>
-            <Link className="full-width-link" href="/leagues">Liga jadvalini ko‘rish <ArrowRight size={16} /></Link>
+            <Link className="full-width-link" href={account ? "/play" : "/leagues"}>{account ? "Reytingli o‘yin boshlash" : "Ligalarni ko‘rish"} <ArrowRight size={16} /></Link>
           </section>
 
-          <section className="streak-card">
-            <div className="streak-flame"><Flame size={25} fill="currentColor" /></div>
-            <div><p className="eyebrow">BARQARORLIK</p><strong>5 kun ketma-ket</strong><small>Bugun bir partiya o‘ynab, seriyani saqlang.</small></div>
-            <Timer size={18} className="streak-clock" />
-          </section>
+          {!account && <p className="muted">Reytingli o‘yinlar uchun hisob yarating yoki tizimga kiring.</p>}
         </aside>
       </div>
     </div>

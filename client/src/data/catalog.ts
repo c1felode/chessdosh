@@ -5,19 +5,8 @@ export interface RecentMode {
   id: string;
   title: string;
   timeControl: string;
-  rating: number;
   pool: RatingPool;
   icon: "zap" | "timer" | "hourglass";
-}
-
-export interface RecentGame {
-  id: string;
-  opponent: string;
-  rating: number;
-  result: "win" | "loss" | "draw";
-  accuracy: number;
-  playedAt: string;
-  fen: string;
 }
 
 export interface LearningLevel {
@@ -40,19 +29,10 @@ export interface LearningItem {
   rating: number;
 }
 
-export interface LeagueEntry {
-  id: string;
-  rank: number;
-  username: string;
-  rating: number;
-  points: number;
-  movement: "promotion" | "safe" | "demotion";
-}
-
 export const defaultRecentModes: RecentMode[] = [
-  { id: "blitz-3-0", title: "Blits", timeControl: "3+0", rating: 1248, pool: "blitz", icon: "zap" },
-  { id: "bullet-1-0", title: "Bullet", timeControl: "1+0", rating: 1116, pool: "bullet", icon: "zap" },
-  { id: "rapid-10-0", title: "Rapid", timeControl: "10+0", rating: 1322, pool: "rapid", icon: "hourglass" },
+  { id: "blitz-3-0", title: "Blits", timeControl: "3+0", pool: "blitz", icon: "zap" },
+  { id: "bullet-1-0", title: "Bullet", timeControl: "1+0", pool: "bullet", icon: "zap" },
+  { id: "rapid-10-0", title: "Rapid", timeControl: "10+0", pool: "rapid", icon: "hourglass" },
 ];
 
 export function subscribeRecentModes(onChange: () => void) {
@@ -83,42 +63,6 @@ export function parseRecentModes(raw: string): RecentMode[] {
   } catch {
     return defaultRecentModes;
   }
-}
-
-export const recentGames: RecentGame[] = [
-  {
-    id: "game-1",
-    opponent: "UstozNodir",
-    rating: 1284,
-    result: "win",
-    accuracy: 91,
-    playedAt: "12 daqiqa oldin",
-    fen: positionAfter(["e4", "e5", "Nf3", "Nc6", "Bb5", "a6"]),
-  },
-  {
-    id: "game-2",
-    opponent: "Madina_64",
-    rating: 1205,
-    result: "loss",
-    accuracy: 76,
-    playedAt: "Bugun, 14:32",
-    fen: positionAfter(["d4", "Nf6", "c4", "e6", "Nc3", "Bb4"]),
-  },
-  {
-    id: "game-3",
-    opponent: "SardorChess",
-    rating: 1301,
-    result: "draw",
-    accuracy: 84,
-    playedAt: "Kecha, 19:08",
-    fen: positionAfter(["e4", "c5", "Nf3", "d6", "d4", "cxd4", "Nxd4"]),
-  },
-];
-
-function positionAfter(moves: string[]): string {
-  const chess = new Chess();
-  for (const move of moves) chess.move(move);
-  return chess.fen();
 }
 
 export const learningLevels: LearningLevel[] = [
@@ -185,23 +129,6 @@ function buildItems(module: "academy" | "puzzles", titles: string[][]): Learning
 
 export const academyLessons = buildItems("academy", academyTitles);
 export const puzzleLessons = buildItems("puzzles", puzzleTitles);
-
-export const mockFriends = [
-  { id: "friend-1", username: "UstozNodir", rating: 1462, rapid: 1510, blitz: 1462, bullet: 1288, online: true, country: "🇺🇿" },
-  { id: "friend-2", username: "Madina_64", rating: 1320, rapid: 1320, blitz: 1264, bullet: 1189, online: true, country: "🇺🇿" },
-  { id: "friend-3", username: "SardorChess", rating: 1396, rapid: 1396, blitz: 1342, bullet: 1220, online: false, country: "🇺🇿" },
-  { id: "friend-4", username: "KnightRunner", rating: 1294, rapid: 1402, blitz: 1294, bullet: 1216, online: false, country: "🇰🇿" },
-];
-
-export const leagueStandings: LeagueEntry[] = [
-  { id: "player-1", rank: 1, username: "UstozNodir", rating: 1462, points: 1840, movement: "promotion" },
-  { id: "player-2", rank: 2, username: "SardorChess", rating: 1396, points: 1650, movement: "promotion" },
-  { id: "player-3", rank: 3, username: "Madina_64", rating: 1320, points: 1410, movement: "promotion" },
-  { id: "player-4", rank: 4, username: "KnightRunner", rating: 1294, points: 1180, movement: "safe" },
-  { id: "player-5", rank: 5, username: "ChessDosh", rating: 1248, points: 1020, movement: "safe" },
-  { id: "player-6", rank: 6, username: "AzizaKnight", rating: 1165, points: 760, movement: "demotion" },
-  { id: "player-7", rank: 7, username: "Bekzod_200", rating: 1084, points: 540, movement: "demotion" },
-];
 
 export function recordRecentMode(mode: RecentMode): RecentMode[] {
   const next = [mode, ...defaultRecentModes.filter((item) => item.id !== mode.id)].slice(0, 3);

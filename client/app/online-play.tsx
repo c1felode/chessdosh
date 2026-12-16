@@ -21,6 +21,7 @@ type Game = {
   opening: { title: string };
   lastMove: { from: string; to: string } | null;
   result: string | null;
+  saveStatus?: "pending" | "saved" | "failed";
 };
 type Reply = { ok: true; game: Game } | { ok: false; error: { message: string } };
 
@@ -29,7 +30,7 @@ const controls = [
   { group: "BLITS", choices: [[180, 0, "3 min"], [180, 2, "3 | 2"], [300, 0, "5 min"]] },
   { group: "RAPID", choices: [[600, 0, "10 min"], [900, 10, "15 | 10"]] },
 ];
-const gameEvents = ["game:state", "game:move", "draw:offered", "game:over"] as const;
+const gameEvents = ["game:state", "game:move", "draw:offered", "game:over", "game:save-failed"] as const;
 
 function inviteId(value: string) {
   const code = value.trim();
@@ -40,13 +41,14 @@ function inviteId(value: string) {
   }
 }
 
-export function OnlinePlay({ apiUrl, token, userId, initialGameId, autoSearch = false, initialControl, modeSwitcher }: {
+export function OnlinePlay({ apiUrl, token, userId, initialGameId, autoSearch = false, initialControl, rating, modeSwitcher }: {
   apiUrl: string;
   token: string;
   userId: string;
   initialGameId: string | null;
   autoSearch?: boolean;
   initialControl?: string;
+  rating?: number | null;
   modeSwitcher?: ReactNode;
 }) {
   const socket = useRef<Socket | null>(null);
@@ -101,6 +103,10 @@ export function OnlinePlay({ apiUrl, token, userId, initialGameId, autoSearch = 
     connection.on("queue:left", () => {
       setSearching(false);
       setError("Navbatdan chiqdingiz.");
+    });
+    connection.on("game:saved", (game: Game) => {
+      receive(game);
+      window.dispatchEvent(new Event("chessdosh:ratings-updated"));
     });
     for (const event of gameEvents) connection.on(event, receive);
     return () => {
@@ -191,7 +197,7 @@ export function OnlinePlay({ apiUrl, token, userId, initialGameId, autoSearch = 
   return (
     <section className="play-layout play-page-layout online-play" aria-label="Онлайн-партия">
       <div>
-        <div className="board-player-card"><div className="avatar bot-avatar">♟</div><div><strong>{game?.players[opponent]?.username ?? "Raqib"}</strong><small>{game?.status === "ACTIVE" ? "Onlayn" : "Kutilmoqda"}</small></div><span className="player-rating"><Activity size={14} /> 1,248</span></div>
+        <div className="board-player-card"><div className="avatar bot-avatar">♟</div><div><strong>{game?.players[opponent]?.username ?? "Raqib"}</strong><small>{game?.status === "ACTIVE" ? "Partiyada" : "Kutilmoqda"}</small></div></div>
         <ClockView name={game?.players[opponent]?.username ?? "Raqib"} remainingMs={game?.clocks[opponent]}
           receivedAt={snapshot?.at} active={!!game?.clockRunning && game.turn === opponent} />
         <ChessBoard key={game?.id} chess={chess} color={side} lastMove={game?.lastMove}
@@ -199,12 +205,12 @@ export function OnlinePlay({ apiUrl, token, userId, initialGameId, autoSearch = 
           onMove={(move) => gameAction("game:move", move)} />
         <ClockView name={game?.players[side]?.username ?? "Siz"} remainingMs={game?.clocks[side]}
           receivedAt={snapshot?.at} active={!!game?.clockRunning && game.turn === side} />
-        <div className="board-player-card bottom-player"><div className="avatar player-avatar">{userId.slice(0, 1).toUpperCase()}</div><div><strong>Siz</strong><small>Oq donalar · {game?.opening.title ?? "Yangi partiya"}</small></div><span className="player-rating"><ShieldCheck size={14} /> Reytingli</span></div>
+        <div className="board-player-card bottom-player"><div className="avatar player-avatar">{userId.slice(0, 1).toUpperCase()}</div><div><strong>Siz</strong><small>Oq donalar · {game?.opening.title ?? "Yangi partiya"}</small></div><span className="player-rating"><Activity size={14} /> {rating ?? "—"}</span></div>
       </div>
       <aside className="side-card online-panel">
         {modeSwitcher}
         <div className="panel-title-row"><div><p className="eyebrow">ONLAYN PARTIYA</p><h2>{game?.opening.title ?? "O‘yin sozlamalari"}</h2></div><span className={`connection-indicator${connected ? " connected" : ""}`}><Circle size={9} fill="currentColor" />{connected ? "Ulangan" : "Ulanmoqda"}</span></div>
-        <p className="online-status" role="status">{searching ? "Sizga mos raqib qidirilmoqda…" : !connected ? "O‘yin serveriga ulanmoqda…" : game?.status === "WAITING" ? "Do‘stingiz xonaga qo‘shilishini kutyapmiz" : game?.status === "ACTIVE" ? (game.turn === side ? "Sizning navbatingiz" : "Raqib yurmoqda") : game ? `Partiya yakunlandi${game.result ? ` · ${game.result}` : ""}` : "Rejimni tanlang yoki do‘stingizga xona yarating."}</p>
+        <p className="online-status" role="status">{searching ? "Sizga mos raqib qidirilmoqda…" : !connected ? "O‘yin serveriga ulanmoqda…" : game?.status === "WAITING" ? "Do‘stingiz xonaga qo‘shilishini kutyapmiz" : game?.status === "ACTIVE" ? (game.turn === side ? "Sizning navbatingiz" : "Raqib yurmoqda") : game ? `Partiya yakunlandi${game.result ? ` · ${game.result}` : ""}${game.saveStatus === "saved" ? " · Reyting saqlandi" : game.saveStatus === "failed" ? " · Reyting saqlanmadi" : ""}` : "Rejimni tanlang yoki do‘stingizga xona yarating."}</p>
         {error && <p className="error" role="alert">{error}</p>}
         {(!game || game.status === "FINISHED") && <>
           <div className="time-control-groups">

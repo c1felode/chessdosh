@@ -170,6 +170,7 @@ export function LearningPath({ module }: { module: Module }) {
           <div className="overview-stat"><span>Bu bosqich</span><strong>{levelCompleted} / 10</strong></div>
         </div>
       </div>
+      <p className="form-note" role="note">Mashqlar boshlang‘ich katalogdan olinadi; bajarilgan darslar hozircha faqat shu qurilmada saqlanadi.</p>
 
       <section className="level-roadmap">
         <div className="section-heading">

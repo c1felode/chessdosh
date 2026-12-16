@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { io, type Socket } from "socket.io-client";
 import {
-  Bell, ChevronDown, Crown, Gauge, GraduationCap, Home, LogIn, LogOut,
-  Search, Settings2, Shield, Sparkles, Swords, Users, X, Zap,
+  ChevronDown, Crown, Gauge, GraduationCap, Home, LogIn, LogOut,
+  Settings2, Sparkles, Swords, Users, X,
 } from "lucide-react";
 import { useAccount } from "./ui-providers";
 import { ThemeToggle } from "./theme-toggle";
@@ -20,25 +21,55 @@ const navigation = [
   { href: "/puzzles", label: "Masalalar", icon: Sparkles, section: "O‘RGANISH" },
   { href: "/friends", label: "Do‘stlar", icon: Users, section: "JAMOA" },
   { href: "/leagues", label: "Ligalar", icon: Crown, section: "JAMOA" },
-  { href: "/admin", label: "Boshqaruv", icon: Shield, section: "TIZIM" },
 ];
 
 export function PlatformShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const { account, setAccount } = useAccount();
+  const router = useRouter();
+  const { account, setAccount, sessionWarning } = useAccount();
   const [authOpen, setAuthOpen] = useState(false);
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [authError, setAuthError] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
+  const [challenge, setChallenge] = useState<{ id: string; from: { username: string }; control: { base: number; inc: number } } | null>(null);
+  const [challengeError, setChallengeError] = useState("");
+  const [challengeBusy, setChallengeBusy] = useState(false);
+  const challengeSocket = useRef<Socket | null>(null);
+  const pathnameRef = useRef(pathname);
   const sections = [...new Set(navigation.map((item) => item.section))];
+
+  useEffect(() => {
+    pathnameRef.current = pathname;
+  }, [pathname]);
 
   useEffect(() => {
     const openAuth = () => setAuthOpen(true);
     window.addEventListener("chessdosh:open-auth", openAuth);
     return () => window.removeEventListener("chessdosh:open-auth", openAuth);
   }, []);
+
+  useEffect(() => {
+    if (!account) return;
+    const connection = io(API_URL, { auth: { token: account.accessToken } });
+    challengeSocket.current = connection;
+    connection.on("challenge:received", (incoming: { id: string; from: { username: string }; control: { base: number; inc: number } }) => {
+      setChallenge(incoming);
+      setChallengeError("");
+    });
+    connection.on("game:created", (game: { id: string }) => {
+      const currentGameId = new URLSearchParams(window.location.search).get("game");
+      if (pathnameRef.current !== "/play" || currentGameId !== game.id) {
+        router.push(`/play?game=${encodeURIComponent(game.id)}`);
+      }
+    });
+    connection.on("connect_error", () => setChallengeError("Taklif serveriga ulanib bo‘lmadi."));
+    return () => {
+      challengeSocket.current = null;
+      connection.disconnect();
+    };
+  }, [account, router]);
 
   async function authenticate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -63,6 +94,28 @@ export function PlatformShell({ children }: { children: ReactNode }) {
       setAuthError(error instanceof Error ? error.message : "Hisobga kirib bo‘lmadi.");
     } finally {
       setAuthBusy(false);
+    }
+  }
+
+  async function acceptChallenge() {
+    const connection = challengeSocket.current;
+    if (!challenge || !connection?.connected || challengeBusy) {
+      setChallengeError("Taklif serveriga ulanib bo‘lmadi. Qayta urinib ko‘ring.");
+      return;
+    }
+    setChallengeBusy(true);
+    setChallengeError("");
+    try {
+      const reply = await connection.timeout(5000).emitWithAck("challenge:accept", { challengeId: challenge.id }) as
+        | { ok: true; game: { id: string } }
+        | { ok: false; error: { message: string } };
+      if (!reply.ok) throw new Error(reply.error.message);
+      setChallenge(null);
+      router.push(`/play?game=${encodeURIComponent(reply.game.id)}`);
+    } catch (error) {
+      setChallengeError(error instanceof Error ? error.message : "Taklifni qabul qilib bo‘lmadi.");
+    } finally {
+      setChallengeBusy(false);
     }
   }
 
@@ -96,7 +149,7 @@ export function PlatformShell({ children }: { children: ReactNode }) {
             <div className="avatar">{account?.user.username.slice(0, 1).toUpperCase() ?? "C"}</div>
             <div className="profile-copy">
               <strong>{account?.user.username ?? "Chessdosh"}</strong>
-              <span>{account ? "800 reyting" : "O‘yinchi profili"}</span>
+              <span>{account ? "O‘yinchi hisobi" : "O‘yinchi profili"}</span>
             </div>
             {account ? (
               <button className="icon-button" aria-label="Hisobdan chiqish" onClick={() => setAccount(null)}><LogOut size={17} /></button>
@@ -113,13 +166,6 @@ export function PlatformShell({ children }: { children: ReactNode }) {
             <span>CHESSDOSH</span><ChevronDown size={14} /><strong>{navigation.find((item) => pathname === item.href || (item.href !== "/" && pathname.startsWith(`${item.href}/`)))?.label ?? "Maydon"}</strong>
           </div>
           <div className="topbar-tools">
-            <label className="global-search">
-              <Search size={16} />
-              <input aria-label="Saytdan qidirish" placeholder="O‘yinchi yoki dars..." />
-              <kbd>⌘ K</kbd>
-            </label>
-            <div className="streak-chip"><Zap size={16} fill="currentColor" /> 5 kun</div>
-            <button className="icon-button notification-button" aria-label="Bildirishnomalar"><Bell size={18} /><i /></button>
             <ThemeToggle />
             {account ? (
               <div className="topbar-user"><span>{account.user.username}</span><div className="avatar small">{account.user.username.slice(0, 1).toUpperCase()}</div></div>
@@ -128,7 +174,10 @@ export function PlatformShell({ children }: { children: ReactNode }) {
             )}
           </div>
         </header>
-        <main className="page-content">{children}</main>
+        <main className="page-content">
+          {sessionWarning && <p className="error session-warning" role="alert">{sessionWarning}</p>}
+          {children}
+        </main>
       </div>
 
       {authOpen && (
@@ -150,6 +199,21 @@ export function PlatformShell({ children }: { children: ReactNode }) {
             <button className="text-button" onClick={() => setAuthMode(authMode === "login" ? "register" : "login")}>
               {authMode === "login" ? "Yangi hisob yaratish" : "Hisobingiz bormi? Kirish"}
             </button>
+          </section>
+        </div>
+      )}
+      {challenge && (
+        <div className="modal-backdrop" role="presentation">
+          <section className="auth-modal card" role="dialog" aria-modal="true" aria-labelledby="challenge-title">
+            <button className="icon-button modal-close" aria-label="Yopish" onClick={() => setChallenge(null)}><X size={18} /></button>
+            <div className="auth-symbol"><Swords size={24} /></div>
+            <p className="eyebrow">DO‘ST TAKLIFI</p>
+            <h2 id="challenge-title">{challenge.from.username} sizni chaqiryapti</h2>
+            <p className="muted">{challenge.control.base}+{challenge.control.inc} soniya · partiyani boshlash uchun taklifni qabul qiling.</p>
+            {challengeError && <p className="error" role="alert">{challengeError}</p>}
+            <Button className="wide-button" disabled={challengeBusy} onClick={() => void acceptChallenge()}>
+              {challengeBusy ? "Ulanmoqda…" : "Partiyani qabul qilish"}
+            </Button>
           </section>
         </div>
       )}

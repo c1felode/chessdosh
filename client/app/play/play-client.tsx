@@ -3,11 +3,12 @@
 import { Chess } from "chess.js";
 import { useSearchParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import { ChessBoard, type BoardMove } from "../chess-board";
+import { ChessBoard } from "../chess-board";
 import { BotPlay } from "../ui/bot-play";
 import { ModeSwitcher, type PlayMode } from "../ui/mode-switcher";
 import { OnlinePlay } from "../online-play";
 import { useAccount } from "../ui/ui-providers";
+import { useRatings } from "../ui/use-ratings";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:3001";
 const controls = [
@@ -21,18 +22,13 @@ function GuestPlay({ modeSwitcher, control, setControl }: {
   control: string;
   setControl: (control: string) => void;
 }) {
-  const [chess, setChess] = useState(() => new Chess());
-  function move(move: BoardMove) {
-    const next = new Chess(chess.fen());
-    next.move(move);
-    setChess(next);
-  }
+  const [chess] = useState(() => new Chess());
   return (
     <section className="play-layout play-page-layout">
       <div className="play-board-column">
         <div className="board-player-card"><div className="avatar bot-avatar">♟</div><div><strong>Onlayn raqib</strong><small>Yaqin reytingdagi o‘yinchi</small></div><span className="player-rating">—</span></div>
-        <ChessBoard chess={chess} canMove={chess.turn() === "w" && !chess.isGameOver()} onMove={move} lastMove={chess.history({ verbose: true }).at(-1)} />
-        <div className="board-player-card bottom-player"><div className="avatar player-avatar">S</div><div><strong>Siz</strong><small>Oq donalar · mehmon</small></div><span className="engine-status">Ko‘rish rejimi</span></div>
+        <ChessBoard chess={chess} canMove={false} onMove={() => undefined} />
+        <div className="board-player-card bottom-player"><div className="avatar player-avatar">S</div><div><strong>Siz</strong><small>Oq donalar · mehmon</small></div><span className="engine-status">Demo taxta</span></div>
       </div>
       <aside className="side-card play-control-panel">
         {modeSwitcher}
@@ -57,6 +53,7 @@ function GuestPlay({ modeSwitcher, control, setControl }: {
 
 export default function PlayClient() {
   const { account } = useAccount();
+  const { ratings, error: ratingsError } = useRatings();
   const params = useSearchParams();
   const requestedControl = params.get("control") ?? "";
   const initialControl = controls.some((group) => group.choices.some((choice) => choice.value === requestedControl)) ? requestedControl : "180+0";
@@ -64,6 +61,8 @@ export default function PlayClient() {
   const [control, setControl] = useState(initialControl);
   const [autoSearch, setAutoSearch] = useState(params.get("auto") === "1");
   const initialGameId = params.get("game");
+  const [base] = control.split("+").map(Number);
+  const currentRating = base >= 600 ? ratings?.RAPID : base <= 60 ? ratings?.BULLET : ratings?.BLITZ;
   const modeSwitcher = <ModeSwitcher value={mode} onChange={(next) => {
     setMode(next);
     setAutoSearch(false);
@@ -73,13 +72,14 @@ export default function PlayClient() {
     <div className="route-page play-route">
       <div className="page-heading play-heading">
         <div><p className="eyebrow">O‘YIN MAYDONI</p><h1>Partiyani boshlang</h1><p className="muted">O‘z tempingizni tanlang, taxtaga o‘tiring va keyingi yurishni toping.</p></div>
-        <div className="rating-badge"><span className="rating-dot" /><strong>{account ? "800" : "—"}</strong><span>reyting</span></div>
+        <div className="rating-badge"><span className="rating-dot" /><strong>{account ? currentRating ?? "…" : "—"}</strong><span>reyting</span></div>
       </div>
+      {ratingsError && <p className="error" role="alert">{ratingsError}</p>}
       {mode === "bot" ? (
         <BotPlay modeSwitcher={modeSwitcher} />
       ) : account ? (
         <OnlinePlay key={`${initialGameId ?? "queue"}-${initialControl}`} apiUrl={API_URL} token={account.accessToken} userId={account.user.id} initialGameId={initialGameId}
-          autoSearch={autoSearch} initialControl={control} modeSwitcher={modeSwitcher} />
+          autoSearch={autoSearch && !initialGameId} initialControl={control} rating={currentRating ?? null} modeSwitcher={modeSwitcher} />
       ) : (
         <GuestPlay modeSwitcher={modeSwitcher} control={control} setControl={setControl} />
       )}

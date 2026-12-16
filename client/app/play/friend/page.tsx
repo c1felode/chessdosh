@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import {
   ArrowLeft, ArrowRight, Check, Copy, ExternalLink, Link2, Radio, Share2, Shield,
@@ -8,9 +8,9 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { io } from "socket.io-client";
-import { mockFriends } from "../../../src/data/catalog";
 import { Button } from "../../ui/button";
 import { useAccount } from "../../ui/ui-providers";
+import { useFriends } from "../../ui/use-friends";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:3001";
 const timeControls = [
@@ -18,59 +18,40 @@ const timeControls = [
   { value: "300+0", label: "5+0 Blits" },
   { value: "600+0", label: "10+0 Rapid" },
 ];
-type Friend = { id: string; username: string; rating: number; online: boolean };
+type Friend = { id: string; username: string };
 
 export default function PlayWithFriendPage() {
   const { account } = useAccount();
-  const [friends, setFriends] = useState<Friend[]>(mockFriends);
+  const { friends, error: friendsError, loading: friendsLoading } = useFriends();
   const [control, setControl] = useState(timeControls[0].value);
   const [inviteLink, setInviteLink] = useState("");
-  const [inviteKind, setInviteKind] = useState<"live" | "demo" | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    if (!account) return;
-    void fetch(`${API_URL}/friends`, { headers: { Authorization: `Bearer ${account.accessToken}` } })
-      .then(async (response) => {
-        if (!response.ok) throw new Error("Do‘stlar ro‘yxatini yuklab bo‘lmadi.");
-        return response.json() as Promise<Array<{ id: string; username: string }>>;
-      })
-      .then((rows) => setFriends(rows.map((row) => {
-        const fixture = mockFriends.find((friend) => friend.username === row.username);
-        return { id: row.id, username: row.username, rating: fixture?.rating ?? 800, online: fixture?.online ?? false };
-      })))
-      .catch((failure: Error) => setError(failure.message));
-  }, [account]);
-
   async function createInvite() {
     setError("");
+    if (!account) {
+      window.dispatchEvent(new Event("chessdosh:open-auth"));
+      return;
+    }
     setBusy(true);
     try {
       const [base, inc] = control.split("+").map(Number);
-      let id: string;
-      if (account) {
-        const response = await fetch(`${API_URL}/games`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${account.accessToken}` },
-          body: JSON.stringify({ base, inc }),
-          signal: AbortSignal.timeout(7000),
-        });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.message ?? "Taklif xonasini yaratib bo‘lmadi.");
-        if (typeof data.id !== "string") throw new Error("Server taklif kodi qaytarmadi.");
-        id = data.id;
-        setInviteKind("live");
-      } else {
-        id = `demo-${crypto.randomUUID()}`;
-        setInviteKind("demo");
-      }
+      const response = await fetch(`${API_URL}/games`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${account.accessToken}` },
+        body: JSON.stringify({ base, inc }),
+        signal: AbortSignal.timeout(7000),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message ?? "Taklif xonasini yaratib bo‘lmadi.");
+      if (typeof data.id !== "string") throw new Error("Server taklif kodi qaytarmadi.");
+      const id: string = data.id;
       const url = new URL("/play", window.location.origin);
-      if (account) url.searchParams.set("game", id);
-      else url.searchParams.set("invite", id);
+      url.searchParams.set("game", id);
       setInviteLink(url.toString());
-      setNotice(account ? "O‘yin xonasi yaratildi. Havolani do‘stingizga yuboring." : "Demo havola tayyor. Haqiqiy partiya uchun hisobga kiring.");
+      setNotice("O‘yin xonasi yaratildi. Havolani do‘stingizga yuboring.");
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Taklif yaratilmadi.");
     } finally {
@@ -116,7 +97,7 @@ export default function PlayWithFriendPage() {
           | { ok: true; challenge: { id: string } }
           | { ok: false; error: { message: string } };
         if (!reply.ok) throw new Error(reply.error.message);
-        setNotice(`Taklif ${friend.username} ga yuborildi.`);
+        setNotice(`Taklif ${friend.username} ga yuborildi. U ilovada onlayn bo‘lsa, qabul qilishi mumkin.`);
       } catch (failure) {
         setError(failure instanceof Error ? failure.message : "Chaqiruv yuborilmadi.");
       } finally {
@@ -142,7 +123,7 @@ export default function PlayWithFriendPage() {
         <main className="friend-invite-main">
           <section className="card invite-create-card">
             <div className="invite-card-heading"><span className="invite-create-icon"><Link2 size={21} /></span><div><p className="eyebrow">BIR MARTALIK HAVOLA</p><h2>Do‘stingizni taxtaga taklif qiling</h2></div></div>
-            <p className="muted">Xonani oching, havolani yuboring va do‘stingiz qo‘shilgach partiyani boshlang.</p>
+            <p className="muted">Haqiqiy o‘yin xonasi yarating, havolani yuboring va do‘stingiz qo‘shilgach partiyani boshlang.</p>
             <div className="invite-controls">
               <label htmlFor="friend-time-control">Vaqt nazorati</label>
               <select id="friend-time-control" value={control} onChange={(event) => setControl(event.target.value)}>
@@ -150,12 +131,13 @@ export default function PlayWithFriendPage() {
               </select>
               <Button disabled={busy} onClick={() => void createInvite()}><Swords size={17} /> {busy ? "Tayyorlanmoqda…" : "Taklif xonasini yaratish"}</Button>
             </div>
-            {error && <p className="error" role="alert">{error}</p>}
+            {(error || friendsError) && <p className="error" role="alert">{error || friendsError}</p>}
+            {!account && <p className="form-note">Haqiqiy xona yaratish uchun hisobga kiring.</p>}
             {notice && <p className="inline-notice" role="status"><Check size={15} />{notice}</p>}
             {inviteLink && (
               <div className="invite-result">
                 <div className="invite-link-line"><Link2 size={16} /><input value={inviteLink} readOnly onFocus={(event) => event.target.select()} /><button className="ui-button ui-button-secondary" onClick={() => void copyInvite()}><Copy size={15} /> Nusxa olish</button></div>
-                <div className="invite-share-row"><span className={`invite-kind ${inviteKind}`}>{inviteKind === "live" ? <Radio size={13} /> : <Shield size={13} />}{inviteKind === "live" ? "Jonli xona" : "Demo havola"}</span><button className="text-button" onClick={() => void shareInvite()}><Share2 size={15} /> Ulashish</button></div>
+                <div className="invite-share-row"><span className="invite-kind live"><Radio size={13} />Jonli xona</span><button className="text-button" onClick={() => void shareInvite()}><Share2 size={15} /> Ulashish</button></div>
               </div>
             )}
           </section>
@@ -166,12 +148,13 @@ export default function PlayWithFriendPage() {
             <div className="challenge-friend-list">
               {friends.map((friend) => (
                 <div className="challenge-friend-row" key={friend.id}>
-                  <div className="friend-avatar-wrap"><div className="avatar friend-avatar">{friend.username.slice(0, 1)}</div><span className={`presence-dot${friend.online ? " online" : ""}`} /></div>
-                  <div className="request-info"><strong>{friend.username}</strong><small>{friend.online ? "Hozir onlayn" : "Oflayn"} · {friend.rating} reyting</small></div>
-                  <Button variant="secondary" disabled={busy || !friend.online} onClick={() => void challengeFriend(friend)}><Swords size={15} /> Chaqirish</Button>
+                  <div className="friend-avatar-wrap"><div className="avatar friend-avatar">{friend.username.slice(0, 1)}</div></div>
+                  <div className="request-info"><strong>{friend.username}</strong><small>Onlayn holati hozircha ko‘rsatilmaydi</small></div>
+                  <Button variant="secondary" disabled={busy} onClick={() => void challengeFriend(friend)}><Swords size={15} /> Chaqirish</Button>
                 </div>
               ))}
-              {!friends.length && <div className="empty-state"><Users size={20} /><strong>Do‘stlar ro‘yxati bo‘sh</strong><small>Avval yangi o‘yinchilar bilan tanishing.</small><Link href="/friends" className="text-button">O‘yinchilarni topish <ArrowRight size={14} /></Link></div>}
+              {friendsLoading && <p className="muted">Do‘stlar yuklanmoqda…</p>}
+              {!friends.length && !friendsLoading && <div className="empty-state"><Users size={20} /><strong>{account ? "Do‘stlar ro‘yxati bo‘sh" : "Hisobga kiring"}</strong><small>{account ? "Avval do‘stlik so‘rovi yuboring." : "Do‘stlar ro‘yxatini ko‘rish uchun tizimga kiring."}</small><Link href="/friends" className="text-button">Do‘stlarga o‘tish <ArrowRight size={14} /></Link></div>}
             </div>
           </section>
         </main>
