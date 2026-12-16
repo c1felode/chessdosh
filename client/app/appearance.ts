@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from "react";
 
 export const boards = {
-  green: ["#eeeed2", "#769656"], blue: ["#e3ebf5", "#7896bd"],
+  green: ["#eeeed2", "#769656"], blue: ["#f4f1e9", "#718198"],
   brown: ["#f0d9b5", "#b58863"], grey: ["#e5e6e7", "#929aa3"],
   beige: ["#f7ead3", "#b9a287"], red: ["#e8d9d4", "#ae6865"],
   purple: ["#eee2f2", "#9e81ad"], night: ["#d4d5db", "#717886"],
@@ -26,7 +26,7 @@ export type Appearance = {
   last: boolean;
   legal: boolean;
 };
-export const defaults: Appearance = { board: "green", pieces: "classic", preset: "classic", coords: "inside", motion: "both", last: true, legal: true };
+export const defaults: Appearance = { board: "blue", pieces: "classic", preset: "classic", coords: "inside", motion: "both", last: true, legal: true };
 const key = "chessdosh.settings.v1";
 const event = "chessdosh:settings";
 const snapshot = () => { try { return localStorage.getItem(key) ?? ""; } catch { return ""; } };

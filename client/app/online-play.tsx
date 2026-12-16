@@ -35,11 +35,13 @@ function inviteId(value: string) {
   }
 }
 
-export function OnlinePlay({ apiUrl, token, userId, initialGameId }: {
+export function OnlinePlay({ apiUrl, token, userId, initialGameId, control, onControlChange }: {
   apiUrl: string;
   token: string;
   userId: string;
   initialGameId: string | null;
+  control: string;
+  onControlChange: (control: string) => void;
 }) {
   const socket = useRef<Socket | null>(null);
   const room = useRef(initialGameId);
@@ -49,7 +51,6 @@ export function OnlinePlay({ apiUrl, token, userId, initialGameId }: {
   const [error, setError] = useState("");
   const [link, setLink] = useState("");
   const [joinInput, setJoinInput] = useState("");
-  const [control, setControl] = useState("180+2");
 
   const game = snapshot?.game;
   const chess = useMemo(() => new Chess(game?.fen), [game?.fen]);
@@ -161,7 +162,7 @@ export function OnlinePlay({ apiUrl, token, userId, initialGameId }: {
         {error && <p className="error" role="alert">{error}</p>}
         {(!game || game.status === "FINISHED") && <>
           <label htmlFor="time-control">Контроль времени</label>
-          <select id="time-control" value={control} onChange={(event) => setControl(event.target.value)}>
+          <select id="time-control" value={control} onChange={(event) => onControlChange(event.target.value)}>
             {controls.map(([base, inc]) => <option key={`${base}+${inc}`} value={`${base}+${inc}`}>{base / 60}+{inc}</option>)}
           </select>
           <Button disabled={!canOpenRoom} onClick={create}>Создать комнату</Button>
