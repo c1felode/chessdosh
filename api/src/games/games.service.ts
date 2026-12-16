@@ -20,12 +20,46 @@ export class GamesService implements OnModuleDestroy {
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly saves = new Set<Promise<void>>();
   private readonly events = new EventEmitter<{ update: [GameEvent, GameSnapshot] }>();
+  private readonly pendingSaves = new Map<string, CompletedGame>();
+  private readonly outboxTimer: ReturnType<typeof setInterval>;
+  private retryInProgress = false;
 
-  constructor(private readonly results: GameResultsService) {}
+  constructor(private readonly results: GameResultsService) {
+    this.outboxTimer = setInterval(() => void this.retrySaves(), 10_000).unref();
+  }
 
   onUpdate(listener: GameUpdate): () => void {
     this.events.on('update', listener);
     return () => this.events.off('update', listener);
+  }
+
+  liveSnapshots(): GameSnapshot[] {
+    const now = performance.now();
+    const snapshots: GameSnapshot[] = [];
+    for (const room of this.rooms.values()) {
+      if (this.checkDeadline(room, now) && room.status === 'ACTIVE') {
+        snapshots.push(room.snapshot(now));
+      }
+    }
+    return snapshots;
+  }
+
+  findTournamentGameId(tournamentId: string, round: number, whiteId: string, blackId: string): string | null {
+    const now = performance.now();
+    for (const room of this.rooms.values()) {
+      if (
+        this.checkDeadline(room, now)
+        && room.status === 'ACTIVE'
+        && room.tournamentId === tournamentId
+        && room.round === round
+        && room.players.length === 2
+        && room.players.some((player) => player.id === whiteId)
+        && room.players.some((player) => player.id === blackId)
+      ) {
+        return room.id;
+      }
+    }
+    return null;
   }
 
   create(player: Player, control: TimeControl) {
@@ -39,6 +73,13 @@ export class GamesService implements OnModuleDestroy {
     this.requireAvailable(white.id, now);
     this.requireAvailable(black.id, now);
     return this.open(white, control, now, black).snapshot(now);
+  }
+
+  startTournamentMatch(white: Player, black: Player, control: TimeControl, tournamentId: string, round: number) {
+    const now = performance.now();
+    this.requireAvailable(white.id, now);
+    this.requireAvailable(black.id, now);
+    return this.openTournament(white, black, control, tournamentId, round, now).snapshot(now);
   }
 
   available(userId: string): boolean {
@@ -137,17 +178,35 @@ export class GamesService implements OnModuleDestroy {
   }
 
   async onModuleDestroy(): Promise<void> {
+    clearInterval(this.outboxTimer);
     for (const timer of this.timers.values()) clearTimeout(timer);
     this.timers.clear();
     await Promise.allSettled(this.saves);
     this.rooms.clear();
     this.currentRoom.clear();
+    this.pendingSaves.clear();
     this.events.removeAllListeners();
   }
 
   private open(white: Player, control: TimeControl, now: number, black?: Player): GameRoom {
     const room = new GameRoom(randomUUID(), white, control, now);
     if (black) room.start(black, now);
+    this.rooms.set(room.id, room);
+    for (const player of room.players) this.currentRoom.set(player.id, room.id);
+    this.schedule(room);
+    return room;
+  }
+
+  private openTournament(
+    white: Player,
+    black: Player,
+    control: TimeControl,
+    tournamentId: string,
+    round: number,
+    now: number,
+  ): GameRoom {
+    const room = new GameRoom(randomUUID(), white, control, now, tournamentId, round);
+    room.start(black, now);
     this.rooms.set(room.id, room);
     for (const player of room.players) this.currentRoom.set(player.id, room.id);
     this.schedule(room);
@@ -196,6 +255,7 @@ export class GamesService implements OnModuleDestroy {
     const snapshot = this.publish('game:over', room, now);
     const completed = room.completedGame(now);
     if (completed) {
+      this.pendingSaves.set(room.id, completed);
       const save = this.save(room, completed).finally(() => this.saves.delete(save));
       this.saves.add(save);
     } else {
@@ -211,6 +271,7 @@ export class GamesService implements OnModuleDestroy {
       try {
         room.ratingChanges = await this.results.save(game);
         room.saveStatus = 'saved';
+        this.pendingSaves.delete(room.id);
         this.releasePlayers(room);
         this.publish('game:saved', room, performance.now());
         return;
@@ -218,6 +279,9 @@ export class GamesService implements OnModuleDestroy {
         lastError = error;
       }
     }
+    await this.results.queueSave(game, lastError).catch((error) => {
+      this.logger.error(`Could not queue result for ${room.id}.`, error);
+    });
     room.saveStatus = 'failed';
     this.releasePlayers(room);
     this.logger.error(`Could not save result for ${room.id}.`, lastError);
@@ -227,6 +291,31 @@ export class GamesService implements OnModuleDestroy {
   private releasePlayers(room: GameRoom): void {
     for (const player of room.players) {
       if (this.currentRoom.get(player.id) === room.id) this.currentRoom.delete(player.id);
+    }
+  }
+
+  private async retrySaves(): Promise<void> {
+    if (this.retryInProgress) return;
+    this.retryInProgress = true;
+    try {
+      for (const [roomId, game] of [...this.pendingSaves]) {
+        const room = this.rooms.get(roomId);
+        try {
+          const ratingChanges = await this.results.save(game);
+          this.pendingSaves.delete(roomId);
+          if (room) {
+            room.ratingChanges = ratingChanges;
+            room.saveStatus = 'saved';
+            this.releasePlayers(room);
+            this.publish('game:saved', room, performance.now());
+          }
+        } catch {
+          // Keep the completed game in memory and retry on the next interval.
+        }
+      }
+      await this.results.retryQueuedSaves().catch(() => undefined);
+    } finally {
+      this.retryInProgress = false;
     }
   }
 

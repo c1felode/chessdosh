@@ -28,6 +28,20 @@ function classSummary(record: ClassRecord, userId: string) {
 export class ClassesService {
   constructor(private readonly database: DatabaseService, private readonly auth: AuthService) {}
 
+  async requireOwnedByTeacher(userId: string, id: string): Promise<void> {
+    const user = await this.auth.account(userId);
+    if (user.role !== Role.TEACHER) {
+      throw new ForbiddenException('Only the class teacher can watch this class.');
+    }
+    const record = await this.database.client.class.findFirst({
+      where: { id, teacherId: userId },
+      select: { id: true },
+    });
+    if (!record) {
+      throw new ForbiddenException('You do not own this class.');
+    }
+  }
+
   async create(userId: string, name: string) {
     const user = await this.auth.account(userId);
     if (user.role !== Role.TEACHER) {

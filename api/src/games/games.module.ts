@@ -6,11 +6,14 @@ import { GamesController } from './games.controller';
 import { GamesGateway } from './games.gateway';
 import { GamesService } from './games.service';
 import { MatchmakingService } from './matchmaking.service';
+import { ClassesModule } from '../classes/classes.module';
+import { FriendsModule } from '../friends/friends.module';
 import { RatingsController } from './ratings.controller';
 
 @Module({
-  imports: [AuthModule, DatabaseModule],
+  imports: [AuthModule, DatabaseModule, ClassesModule, FriendsModule],
   controllers: [GamesController, RatingsController],
   providers: [GameResultsService, GamesService, MatchmakingService, GamesGateway],
+  exports: [GamesService],
 })
 export class GamesModule {}

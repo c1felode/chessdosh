@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException } from '@nes
 import { Chess } from 'chess.js';
 import type { Color, Move, Square } from 'chess.js';
 import type { MoveInput, TimeControl } from './game-input';
+import { nameGame } from './openings';
 
 export interface Player {
   id: string;
@@ -31,6 +32,7 @@ export class GameRoom {
   readonly createdAt = Date.now();
   private readonly chess = new Chess();
   private readonly moves: string[] = [];
+  private opening = nameGame([]);
   private readonly clocks: Record<Color, number>;
   private black: Player | null = null;
   private lastMove: LastMove | null = null;
@@ -43,7 +45,14 @@ export class GameRoom {
   private expiresAt: number;
   private outcome: { result: Result | null; termination: Termination; endedAt: number } | null = null;
 
-  constructor(readonly id: string, readonly white: Player, readonly control: TimeControl, now: number) {
+  constructor(
+    readonly id: string,
+    readonly white: Player,
+    readonly control: TimeControl,
+    now: number,
+    readonly tournamentId: string | null = null,
+    readonly round: number | null = null,
+  ) {
     this.clocks = { w: control.base * 1000, b: control.base * 1000 };
     this.expiresAt = now + waitingRoomLifetimeMs;
   }
@@ -107,6 +116,7 @@ export class GameRoom {
     this.turnStartedAt = now;
     this.lastMove = { from: move.from, to: move.to, san: move.san, promotion: move.promotion };
     this.moves.push(move.san);
+    this.opening = nameGame(this.moves);
     if (this.drawOfferedBy === opposite(color)) this.drawOfferedBy = null;
 
     if (this.chess.isCheckmate()) this.finish(winFor(color), 'checkmate', now);
@@ -170,6 +180,9 @@ export class GameRoom {
       rematchId: this.rematchId,
       saveStatus: this.saveStatus,
       ratingChanges: this.ratingChanges,
+      opening: { ...this.opening },
+      tournamentId: this.tournamentId,
+      round: this.round,
       result: this.outcome?.result ?? null,
       termination: this.outcome?.termination ?? null,
       createdAt: this.createdAt,

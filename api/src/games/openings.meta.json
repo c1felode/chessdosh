@@ -1,0 +1,8 @@
+{
+  "source": "lichess-org/chess-openings",
+  "revision": "48a8c0e733facfdc9a3723fe882e51ec28014074",
+  "license": "CC0 Public Domain Dedication",
+  "chessJsVersion": "1.4.0",
+  "positionKey": "first four FEN fields",
+  "generatedAt": "2026-12-16T10:03:34.352Z"
+}

@@ -1,0 +1,34 @@
+[
+  {
+    "id": "pieces",
+    "level": 1,
+    "title": { "ru": "Фигуры", "uz": "Donalar", "en": "Pieces" },
+    "text": { "ru": "Изучите названия фигур и их роль.", "uz": "Donalar nomlari va rollarini o'rganing.", "en": "Learn the names and roles of the pieces." },
+    "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    "solution": ["Nf3"]
+  },
+  {
+    "id": "check",
+    "level": 2,
+    "title": { "ru": "Шах", "uz": "Shoh", "en": "Check" },
+    "text": { "ru": "Королю объявлен шах — король должен уйти или закрыться.", "uz": "Shohberildi — qirol ketishi yoki himoyalanishi kerak.", "en": "The king is in check; it must move or be protected." },
+    "fen": "4k3/8/8/8/8/8/4R3/4K3 w - - 0 1",
+    "solution": ["Re8"]
+  },
+  {
+    "id": "mate-in-one",
+    "level": 3,
+    "title": { "ru": "Мат в 1", "uz": "1 yurishda mat", "en": "Mate in 1" },
+    "text": { "ru": "Найдите ход, который ставит мат королю соперника.", "uz": "Raqib qiroliga mat beradigan yurishni toping.", "en": "Find the move that checkmates the opponent." },
+    "fen": "7k/5Q2/6K1/8/8/8/8/8 w - - 0 1",
+    "solution": ["Qg7"]
+  },
+  {
+    "id": "fork",
+    "level": 4,
+    "title": { "ru": "Вилка", "uz": "Vilka", "en": "Fork" },
+    "text": { "ru": "Конь нападает одновременно на две ценные фигуры.", "uz": "Ot bir vaqtning o'zida ikki qimmatli donaga hujum qiladi.", "en": "A knight attacks two valuable pieces at once." },
+    "fen": "r3k2r/8/8/8/3N4/8/8/4K3 w kq - 0 1",
+    "solution": ["Nc6"]
+  }
+]

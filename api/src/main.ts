@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
+import express from 'express';
 import { AppModule } from './app.module';
 import { clientOrigins } from './client-origins';
 
@@ -10,6 +11,10 @@ async function bootstrap(): Promise<void> {
   }
 
   const app = await NestFactory.create(AppModule);
+  const httpAdapter = app.getHttpAdapter();
+  const expressApp = httpAdapter.getInstance();
+  expressApp.use(express.json({ limit: '12mb' }));
+  expressApp.use(express.urlencoded({ extended: true, limit: '12mb' }));
   app.enableCors({ origin: clientOrigins });
   app.enableShutdownHooks();
   await app.listen(port);

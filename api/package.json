@@ -6,11 +6,31 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",
     "db:status": "prisma migrate status",
+    "openings:build": "node scripts/build-openings.js",
     "prebuild": "npm run db:generate",
     "build": "tsc -p tsconfig.json",
+    "postbuild": "node scripts/copy-openings.js",
     "start": "node --env-file-if-exists=.env dist/main.js",
     "prestart:dev": "npm run db:generate",
-    "start:dev": "node --env-file-if-exists=.env --watch -r ts-node/register src/main.ts"
+    "start:dev": "node --env-file-if-exists=.env --watch -r ts-node/register src/main.ts",
+    "verify:coach": "node -r ts-node/register scripts/verify-coach.js",
+    "verify:tournaments": "node -r ts-node/register scripts/verify-tournaments.js",
+    "verify:final-flow": "node scripts/verify-final-flow.js",
+    "verify:tournament-start": "node scripts/verify-tournament-start.js",
+    "check:db-rights": "node scripts/check-db-rights.js",
+    "verify:provider-keys": "node scripts/verify-provider-keys.js",
+    "verify:friends": "node scripts/verify-friends.js",
+    "verify:tier2": "node scripts/verify-tier2.js",
+    "grant:tier2-rights": "node scripts/grant-tier2-rights.js",
+    "verify:openings": "node scripts/verify-openings.js",
+    "grant:league-rights": "node scripts/grant-league-rights.js",
+    "verify:academy-leagues": "node scripts/verify-academy-leagues.js",
+    "grant:tier3-rights": "node scripts/grant-tier3-rights.js",
+    "verify:tier3": "node scripts/verify-tier3.js",
+    "grant:final-tier3-rights": "node scripts/grant-final-tier3-rights.js",
+    "verify:full-tier3": "node scripts/verify-full-tier3.js",
+    "verify:telegram": "node scripts/verify-telegram.js",
+    "grant:outbox-rights": "node scripts/grant-outbox-rights.js"
   },
   "engines": {
     "node": "^22.12.0 || >=24.0.0"
@@ -23,22 +43,28 @@
     "@nestjs/platform-socket.io": "11.2.14",
     "@nestjs/throttler": "6.5.0",
     "@nestjs/websockets": "11.2.14",
-    "@prisma/adapter-pg": "7.6.0",
-    "@prisma/client": "7.6.0",
+    "@prisma/adapter-pg": "^7.10.1",
+    "@prisma/client": "^7.10.1",
+    "@types/express": "^5.0.6",
     "bcrypt": "6.0.0",
     "chess.js": "1.4.0",
     "dotenv": "18.0.10",
+    "express": "^5.2.1",
     "pg": "8.23.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
     "socket.io": "4.8.3",
-    "zod": "4.3.6"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/bcrypt": "6.0.0",
     "@types/node": "^22.0.0",
-    "prisma": "7.6.0",
+    "prisma": "^7.10.1",
+    "socket.io-client": "^4.8.4",
     "ts-node": "^10.9.2",
     "typescript": "~5.9.3"
+  },
+  "overrides": {
+    "effect": "3.22.1"
   }
 }

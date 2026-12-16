@@ -1,0 +1,5 @@
+[
+  { "id": "p001", "fen": "7k/5Q2/6K1/8/8/8/8/8 w - - 0 1", "solution": ["Qg7"], "rating": 800 },
+  { "id": "p002", "fen": "4k3/8/8/8/8/8/4R3/4K3 w - - 0 1", "solution": ["Re8"], "rating": 900 },
+  { "id": "p003", "fen": "r3k2r/8/8/8/3N4/8/8/4K3 w kq - 0 1", "solution": ["Nc6"], "rating": 1000 }
+]

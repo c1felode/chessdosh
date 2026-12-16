@@ -1,0 +1,128 @@
+@import "tailwindcss";
+
+:root {
+  --background: #ffffff;
+  --foreground: #171717;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #0a0a0a;
+    --foreground: #ededed;
+  }
+}
+
+body {
+  margin: 0;
+  background: #f4f7f6;
+  color: var(--foreground);
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+button, input, select { font: inherit; }
+button { cursor: pointer; }
+
+.auth-shell {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, #dcefe8, #edf3ff);
+}
+.auth-card, .card, .side-card {
+  background: white;
+  border: 1px solid #dfe7e3;
+  border-radius: 18px;
+  box-shadow: 0 12px 36px rgba(31, 79, 66, 0.08);
+}
+.auth-card { width: min(380px, calc(100vw - 32px)); padding: 32px; display: grid; gap: 12px; }
+.auth-card input, .card input { border: 1px solid #cbd9d3; border-radius: 10px; padding: 12px; }
+.auth-card button, .card button, .new-game {
+  border: 0;
+  border-radius: 10px;
+  background: #16785e;
+  color: white;
+  padding: 11px 16px;
+}
+.auth-card .link-button { background: transparent; color: #16785e; }
+.error { color: #b42318; }
+.brand { font-size: 22px; font-weight: 800; color: #16785e; }
+
+.app-shell { min-height: 100vh; }
+.topbar {
+  height: 68px;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 0 24px;
+  background: white;
+  border-bottom: 1px solid #dde7e2;
+}
+.topbar nav { display: flex; gap: 4px; flex: 1; }
+.topbar nav button {
+  border: 0;
+  background: transparent;
+  color: #65756f;
+  padding: 10px 12px;
+  border-radius: 9px;
+}
+.topbar nav button.active { background: #e8f4ef; color: #16785e; }
+.profile { border: 0; background: transparent; color: #344941; }
+
+.play-layout {
+  display: grid;
+  grid-template-columns: minmax(320px, 560px) 260px;
+  gap: 24px;
+  max-width: 860px;
+  margin: 32px auto;
+  align-items: start;
+}
+.engine-row { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; }
+.engine-row select { border: 1px solid #cbd9d3; border-radius: 8px; padding: 6px; }
+.board {
+  width: min(560px, calc(100vw - 32px));
+  aspect-ratio: 1;
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  border: 8px solid #37584c;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.board button { border: 0; border-radius: 0; font-size: clamp(28px, 6vw, 54px); line-height: 1; }
+.board .light { background: #eef0d5; }
+.board .dark { background: #769656; }
+.board .selected { outline: 5px solid #f4c542; outline-offset: -5px; }
+.new-game { margin-top: 12px; }
+.side-card { padding: 18px; }
+.content-grid {
+  max-width: 1100px;
+  margin: 32px auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+  padding: 0 24px;
+}
+.content-grid .card { padding: 18px; display: grid; gap: 10px; }
+.friends-layout {
+  max-width: 1100px;
+  margin: 32px auto;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+  padding: 0 24px;
+}
+.friends-layout .card { padding: 18px; display: grid; gap: 10px; align-content: start; }
+
+@media (max-width: 760px) {
+  .topbar { height: auto; flex-wrap: wrap; padding: 12px; }
+  .topbar nav { order: 3; width: 100%; overflow-x: auto; }
+  .play-layout { grid-template-columns: 1fr; margin: 16px; }
+  .side-card { display: none; }
+  .friends-layout { grid-template-columns: 1fr; }
+}
