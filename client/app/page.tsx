@@ -1,278 +1,155 @@
 "use client";
 
-import { Chess } from "chess.js";
 import Link from "next/link";
-import { useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
-import { ChessBoard, type BoardMove } from "./chess-board";
-import { OnlinePlay } from "./online-play";
-import { Button } from "./ui/button";
-import { ThemeToggle } from "./ui/theme-toggle";
+import { useRouter } from "next/navigation";
+import { useMemo, useState, useSyncExternalStore } from "react";
+import {
+  ArrowRight, Crown, Gamepad2, GraduationCap,
+  Handshake, History, Sparkles, Swords, Target, Timer, Trophy, Zap,
+} from "lucide-react";
+import { defaultRecentModes, parseRecentModes, recentModesSnapshot, recordRecentMode, subscribeRecentModes } from "../src/data/catalog";
 import { useAccount } from "./ui/ui-providers";
+import { useRatings } from "./ui/use-ratings";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:3001";
+const modeIcons = { zap: Zap, timer: Timer, hourglass: Timer };
 
-type Tab = "online" | "play" | "academy" | "puzzles" | "leagues" | "friends";
-type Lesson = {
-  id: string;
-  level: number;
-  title: Record<"ru" | "uz" | "en", string>;
-  text: Record<"ru" | "uz" | "en", string>;
-  fen: string;
-  solution: string[];
-}
+export default function HomePage() {
+  const router = useRouter();
+  const { account } = useAccount();
+  const { ratings, error: ratingsError } = useRatings();
+  const recentModesRaw = useSyncExternalStore(subscribeRecentModes, recentModesSnapshot, () => "");
+  const modes = useMemo(() => parseRecentModes(recentModesRaw), [recentModesRaw]);
+  const [selectedModeId, setSelectedModeId] = useState<string | null>(null);
+  const selectedMode = modes.find((mode) => mode.id === selectedModeId) ?? modes[0] ?? defaultRecentModes[0];
 
-const skillByLevel = [0, 2, 4, 6, 8, 11, 14, 18];
-const timeByLevel = [100, 150, 200, 300, 400, 600, 800, 1000];
-
-export default function Home() {
-  const settings = useTranslations("settings");
-  const [tab, setTab] = useState<Tab>("online");
-  const { account, setAccount } = useAccount();
-  const [initialGameId, setInitialGameId] = useState<string | null>(null);
-  const [authMode, setAuthMode] = useState<"login" | "register">("login");
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [authError, setAuthError] = useState("");
-
-  const [chess, setChess] = useState(() => new Chess());
-  const [botLevel, setBotLevel] = useState(3);
-  const [engineStatus, setEngineStatus] = useState("Ваш ход");
-
-  const [lessons, setLessons] = useState<Lesson[]>([]);
-  const [puzzles, setPuzzles] = useState<Array<{ id: string; fen: string; rating: number }>>([]);
-  const [leagues, setLeagues] = useState<Array<{ id: string; name: string; kind: string; status: string }>>([]);
-  const [friends, setFriends] = useState<Array<{ id: string; username: string }>>([]);
-  const [incoming, setIncoming] = useState<Array<{ id: string; user: { id: string; username: string } }>>([]);
-  const [friendUsername, setFriendUsername] = useState("");
-
-  useEffect(() => {
-    if (tab === "academy") fetch(`${API_URL}/academy/lessons`).then((r) => r.json()).then(setLessons).catch(() => setLessons([]));
-    if (tab === "puzzles") fetch(`${API_URL}/puzzles`).then((r) => r.json()).then(setPuzzles).catch(() => setPuzzles([]));
-  }, [tab]);
-
-  useEffect(() => {
-    if (!account || tab !== "leagues") return;
-    fetch(`${API_URL}/leagues`, { headers: { Authorization: `Bearer ${account.accessToken}` } })
-      .then((r) => r.json())
-      .then(setLeagues)
-      .catch(() => setLeagues([]));
-  }, [account, tab]);
-
-  useEffect(() => {
-    if (!account || tab !== "friends") return;
-    const headers = { Authorization: `Bearer ${account.accessToken}` };
-    Promise.all([
-      fetch(`${API_URL}/friends`, { headers }).then((r) => r.json()),
-      fetch(`${API_URL}/friends/incoming`, { headers }).then((r) => r.json()),
-    ]).then(([friendRows, incomingRows]) => {
-      setFriends(friendRows);
-      setIncoming(incomingRows);
-    }).catch(() => {
-      setFriends([]);
-      setIncoming([]);
-    });
-  }, [account, tab]);
-
-  useEffect(() => {
-    if (chess.turn() !== "b" || chess.isGameOver()) return;
-    const worker = new Worker("/stockfish/stockfish-19-lite-single.js");
-    worker.onmessage = (event) => {
-      const line = String(event.data);
-      if (line === "uciok") worker.postMessage("isready");
-      if (line === "readyok") {
-        setEngineStatus("Stockfish думает…");
-        worker.postMessage(`setoption name Skill Level value ${skillByLevel[botLevel - 1]}`);
-        worker.postMessage(`position fen ${chess.fen()}`);
-        worker.postMessage(`go movetime ${timeByLevel[botLevel - 1]}`);
-      }
-      if (line.startsWith("bestmove")) {
-        const move = line.split(" ")[1];
-        if (move && move !== "(none)") {
-          const next = new Chess(chess.fen());
-          try {
-            next.move({ from: move.slice(0, 2), to: move.slice(2, 4), promotion: move[4] as "q" | "r" | "b" | "n" | undefined });
-            setChess(next);
-            setEngineStatus("Ваш ход");
-          } catch {
-            setEngineStatus("Could not apply Stockfish move");
-          }
-        }
-        worker.terminate();
-      }
-    };
-    worker.postMessage("uci");
-    return () => worker.terminate();
-  }, [chess, botLevel]);
-
-  async function authenticate() {
-    setAuthError("");
-    const path = authMode === "login" ? "/auth/login" : "/auth/register";
-    const body = authMode === "login"
-      ? { username, password }
-      : { username, password, name: username, role: "STUDENT", lang: "ru" };
-    try {
-      const response = await fetch(`${API_URL}${path}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.message ?? "Authentication failed");
-      const invite = new URLSearchParams(window.location.search).get("game");
-      setInitialGameId(invite);
-      if (invite) setTab("online");
-      setAccount(data);
-    } catch (error) {
-      setAuthError(error instanceof Error ? error.message : "Authentication failed");
-    }
-  }
-
-  function moveAgainstBot(move: BoardMove) {
-    const next = new Chess(chess.fen());
-    next.move(move);
-    setChess(next);
-  }
-
-  async function sendFriendRequest() {
-    if (!account) return;
-    await fetch(`${API_URL}/friends/request`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${account.accessToken}` },
-      body: JSON.stringify({ username: friendUsername }),
-    });
-    setFriendUsername("");
-  }
-
-  async function acceptFriend(requesterId: string) {
-    if (!account) return;
-    await fetch(`${API_URL}/friends/${requesterId}/accept`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${account.accessToken}` },
-    });
-    setTab("friends");
-  }
-
-  if (!account) {
-    return (
-      <main className="auth-shell">
-        <section className="auth-card">
-          <div className="auth-brand-row"><div className="brand">Chessdosh</div><ThemeToggle /></div>
-          <h1>{authMode === "login" ? "Войти" : "Создать аккаунт"}</h1>
-          <input value={username} onChange={(event) => setUsername(event.target.value)} placeholder="Ник" />
-          <input value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Пароль" type="password" />
-          {authError && <p className="error">{authError}</p>}
-          <Button onClick={authenticate}>{authMode === "login" ? "Войти" : "Регистрация"}</Button>
-          <Button variant="ghost" onClick={() => setAuthMode(authMode === "login" ? "register" : "login")}>
-            {authMode === "login" ? "Нет аккаунта? Зарегистрироваться" : "Уже есть аккаунт"}
-          </Button>
-          <Link href="/settings" className="ui-button ui-button-secondary">{settings("title")}</Link>
-        </section>
-      </main>
-    );
+  function startQuickMatch() {
+    recordRecentMode(selectedMode);
+    router.push(`/play?auto=1&control=${encodeURIComponent(selectedMode.timeControl)}`);
   }
 
   return (
-    <main className="app-shell">
-      <header className="topbar">
-        <div className="brand">Chessdosh</div>
-        <nav>
-          {(["online", "play", "academy", "puzzles", "leagues", "friends"] as Tab[]).map((item) => (
-            <button className={tab === item ? "active" : ""} key={item} onClick={() => setTab(item)}>
-              {{ online: "Онлайн", play: "С ботом", academy: "Академия", puzzles: "Задачи", leagues: "Лиги", friends: "Друзья" }[item]}
-            </button>
-          ))}
-        </nav>
-        <ThemeToggle />
-        <Link href="/settings" target="_blank" rel="noopener" className="ui-button ui-button-secondary">{settings("title")}</Link>
-        <Button variant="ghost" className="profile" onClick={() => setAccount(null)}>{account.user.username} · выход</Button>
-      </header>
+    <div className="home-page">
+      <section className="feature-banner">
+        <div className="banner-glow" aria-hidden="true" />
+        <div className="banner-copy">
+          <div className="banner-kicker"><Sparkles size={14} /> YANGI MAVSUM · 2026</div>
+          <h1>Shaxmatda keyingi yurish — <span>sizniki.</span></h1>
+          <p>O‘zbekiston shaxmat hamjamiyatiga qo‘shiling. O‘ynang, o‘rganing va o‘z ligangizda yuqorilang.</p>
+          <Link className="ui-button ui-button-light" href="/leagues">Mavsumni ko‘rish <ArrowRight size={17} /></Link>
+        </div>
+        <div className="banner-art" aria-hidden="true">
+          <span className="banner-orbit orbit-one" /><span className="banner-orbit orbit-two" />
+          <span className="banner-piece">♞</span><span className="banner-crown"><Crown size={24} /></span>
+          <span className="banner-stat"><Trophy size={15} /> BRONZA LIGASI</span>
+        </div>
+      </section>
 
-      <div hidden={tab !== "online"}>
-        <OnlinePlay apiUrl={API_URL} token={account.accessToken} userId={account.user.id} initialGameId={initialGameId} />
-      </div>
-
-      {tab === "play" && (
-        <section className="play-layout">
-          <div>
-            <div className="engine-row">
-              <strong>Уровень Stockfish</strong>
-              <select value={botLevel} onChange={(event) => setBotLevel(Number(event.target.value))}>
-                {[1, 2, 3, 4, 5, 6, 7, 8].map((level) => <option key={level} value={level}>{level}</option>)}
-              </select>
-              <span>{engineStatus}</span>
+      <div className="home-columns">
+        <section className="home-primary">
+          <div className="welcome-row">
+            <div>
+              <p className="eyebrow">BUGUNGI MASHG‘ULOT</p>
+              <h2>Har bir yurish sizni kuchaytiradi</h2>
             </div>
-            <ChessBoard chess={chess} canMove={chess.turn() === "w" && !chess.isGameOver()}
-              onMove={moveAgainstBot} lastMove={chess.history({ verbose: true }).at(-1)} />
-            <Button className="new-game" onClick={() => setChess(new Chess())}>Новая партия</Button>
+            <div className="rating-pill"><span className="rating-dot" /> {ratings?.BLITZ ?? "—"} <span className="muted">Blits reytingi</span></div>
           </div>
-          <aside className="side-card">
-            <h2>Партия</h2>
-            <p>Ход: {chess.turn() === "w" ? "Белые" : "Чёрные"}</p>
-            <p>{chess.isCheckmate() ? "Мат" : chess.isDraw() ? "Ничья" : chess.isCheck() ? "Шах" : "Идёт игра"}</p>
-          </aside>
-        </section>
-      )}
+          {ratingsError && <p className="error" role="alert">{ratingsError}</p>}
 
-      {tab === "academy" && (
-        <section className="content-grid">
-          {lessons.map((lesson) => (
-            <article className="card" key={lesson.id}>
-              <span>Уровень {lesson.level}</span>
-              <h2>{lesson.title.ru}</h2>
-              <p>{lesson.text.ru}</p>
-              <Button onClick={() => setChess(new Chess(lesson.fen))}>Открыть позицию</Button>
-            </article>
-          ))}
-        </section>
-      )}
+          <section className="card quick-play-card">
+            <div className="section-heading">
+              <div><p className="eyebrow">TEZKOR BOSHLASH</p><h2>So‘nggi o‘yin rejimlari</h2></div>
+              <span className="count-badge">3 ta</span>
+            </div>
+            <div className="recent-mode-grid">
+              {modes.map((mode) => {
+                const Icon = modeIcons[mode.icon];
+                const modeRating = mode.pool === "bullet" ? ratings?.BULLET : mode.pool === "rapid" ? ratings?.RAPID : ratings?.BLITZ;
+                return (
+                  <button
+                    className={`mode-card${selectedMode.id === mode.id ? " selected" : ""}`}
+                    key={mode.id}
+                    onClick={() => setSelectedModeId(mode.id)}
+                    aria-pressed={selectedMode.id === mode.id}
+                  >
+                    <span className="mode-icon"><Icon size={19} /></span>
+                    <span className="mode-copy"><strong>{mode.title}</strong><small>{mode.timeControl} · {mode.pool === "bullet" ? "Bullet" : mode.pool === "rapid" ? "Rapid" : "Blits"}</small></span>
+                    <span className="mode-rating">{account ? modeRating ?? "…" : "—"}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <button className="play-cta" onClick={startQuickMatch}>
+              <span className="play-cta-icon"><Swords size={20} /></span>
+              <span><strong>O‘ynash</strong><small>{selectedMode.title} · {selectedMode.timeControl} bo‘yicha raqib izlash</small></span>
+              <ArrowRight className="play-cta-arrow" size={20} />
+            </button>
+            <div className="quick-actions">
+              <Link className="action-row" href="/play">
+                <span className="action-icon online"><Gamepad2 size={19} /></span>
+                <span className="action-copy"><strong>Onlayn o‘ynash</strong><small>Rejim va vaqtni o‘zingiz tanlang</small></span>
+                <ArrowRight size={17} />
+              </Link>
+              <Link className="action-row" href="/play?mode=bot">
+                <span className="action-icon bot"><Sparkles size={19} /></span>
+                <span className="action-copy"><strong>Bot bilan o‘ynash</strong><small>Stockfish darajasini sozlang</small></span>
+                <ArrowRight size={17} />
+              </Link>
+              <Link className="action-row" href="/play/friend">
+                <span className="action-icon friend"><Handshake size={19} /></span>
+                <span className="action-copy"><strong>Do‘st bilan o‘ynash</strong><small>Taklif havolasini ulashing</small></span>
+                <ArrowRight size={17} />
+              </Link>
+            </div>
+          </section>
 
-      {tab === "puzzles" && (
-        <section className="content-grid">
-          {puzzles.map((puzzle) => (
-            <article className="card" key={puzzle.id}>
-              <span>{puzzle.rating} рейтинг</span>
-              <h2>Задача {puzzle.id}</h2>
-              <Button onClick={() => setChess(new Chess(puzzle.fen))}>Решать</Button>
-            </article>
-          ))}
+          <section className="dashboard-shortcuts">
+            <Link href="/academy" className="shortcut-card academy-shortcut">
+              <span className="shortcut-icon"><GraduationCap size={22} /></span>
+              <span className="eyebrow">AKADEMIYA</span><strong>Keyingi darsni boshlang</strong><small>5 bosqich · 50 ta dars</small>
+              <ArrowRight size={18} />
+            </Link>
+            <Link href="/puzzles" className="shortcut-card puzzle-shortcut">
+              <span className="shortcut-icon"><Target size={22} /></span>
+              <span className="eyebrow">KUN MASALASI</span><strong>Taktikani charxlang</strong><small>Bugungi to‘plam · 10 ta masala</small>
+              <ArrowRight size={18} />
+            </Link>
+          </section>
         </section>
-      )}
 
-      {tab === "leagues" && (
-        <section className="content-grid">
-          {leagues.map((league) => (
-            <article className="card" key={league.id}>
-              <span>{league.kind}</span>
-              <h2>{league.name}</h2>
-              <p>{league.status}</p>
-            </article>
-          ))}
-          {!leagues.length && <article className="card"><h2>Активных лиг нет</h2></article>}
-        </section>
-      )}
+        <aside className="home-rail">
+          <section className="card recent-games-card">
+            <div className="section-heading">
+              <div><p className="eyebrow">PARTIYALAR TARIXI</p><h2>So‘nggi o‘yinlar</h2></div>
+              <Link className="subtle-link" href="/play"><History size={16} /> Barchasi</Link>
+            </div>
+            <div className="game-history-list">
+              <div className="empty-state">
+                <History size={21} />
+                <strong>{account ? "O‘yinlar tarixi hozircha ko‘rsatilmaydi" : "O‘yinlar tarixini saqlash uchun kiring"}</strong>
+                <small>Serverda saqlangan partiyalar ro‘yxati keyingi bosqichda ulanadi.</small>
+                {account
+                  ? <Link className="text-button" href="/play">Yangi partiya boshlash <ArrowRight size={14} /></Link>
+                  : <button className="text-button" onClick={() => window.dispatchEvent(new Event("chessdosh:open-auth"))}>Kirish <ArrowRight size={14} /></button>}
+              </div>
+            </div>
+          </section>
 
-      {tab === "friends" && (
-        <section className="friends-layout">
-          <article className="card">
-            <h2>Добавить друга</h2>
-            <input value={friendUsername} onChange={(event) => setFriendUsername(event.target.value)} placeholder="Ник друга" />
-            <Button onClick={sendFriendRequest}>Отправить заявку</Button>
-          </article>
-          <article className="card">
-            <h2>Входящие заявки</h2>
-            {incoming.map((request) => (
-              <Button key={request.id} variant="secondary" onClick={() => acceptFriend(request.user.id)}>{request.user.username} · принять</Button>
-            ))}
-            {!incoming.length && <p>Заявок нет</p>}
-          </article>
-          <article className="card">
-            <h2>Друзья</h2>
-            {friends.map((friend) => <p key={friend.id}>{friend.username}</p>)}
-            {!friends.length && <p>Список пуст</p>}
-          </article>
-        </section>
-      )}
-    </main>
+          <section className="card weekly-card">
+            <div className="section-heading">
+              <div><p className="eyebrow">SIZNING REYTINGLARINGIZ</p><h2>Jonli reyting</h2></div>
+              <span className="league-emblem"><Crown size={18} /></span>
+            </div>
+            <div className="league-mini-stats">
+              <div><span>Bullet</span><strong>{ratings?.BULLET ?? "—"}</strong></div>
+              <div><span>Blits</span><strong>{ratings?.BLITZ ?? "—"}</strong></div>
+              <div><span>Rapid</span><strong>{ratings?.RAPID ?? "—"}</strong></div>
+            </div>
+            <Link className="full-width-link" href={account ? "/play" : "/leagues"}>{account ? "Reytingli o‘yin boshlash" : "Ligalarni ko‘rish"} <ArrowRight size={16} /></Link>
+          </section>
+
+          {!account && <p className="muted">Reytingli o‘yinlar uchun hisob yarating yoki tizimga kiring.</p>}
+        </aside>
+      </div>
+    </div>
   );
 }

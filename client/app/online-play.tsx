@@ -1,8 +1,9 @@
 "use client";
 
 import { Chess, type Color } from "chess.js";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { io, type Socket } from "socket.io-client";
+import { Activity, Circle, Copy, Search, ShieldCheck, Swords } from "lucide-react";
 import { ChessBoard } from "./chess-board";
 import { ClockView } from "./clock-view";
 import { Button } from "./ui/button";
@@ -20,11 +21,16 @@ type Game = {
   opening: { title: string };
   lastMove: { from: string; to: string } | null;
   result: string | null;
+  saveStatus?: "pending" | "saved" | "failed";
 };
 type Reply = { ok: true; game: Game } | { ok: false; error: { message: string } };
 
-const controls = [[60, 0], [120, 1], [180, 0], [180, 2], [300, 0], [600, 0], [900, 10], [1800, 0]];
-const gameEvents = ["game:state", "game:move", "draw:offered", "game:over"] as const;
+const controls = [
+  { group: "BULLET", choices: [[60, 0, "1 min"], [60, 1, "1 | 1"]] },
+  { group: "BLITS", choices: [[180, 0, "3 min"], [180, 2, "3 | 2"], [300, 0, "5 min"]] },
+  { group: "RAPID", choices: [[600, 0, "10 min"], [900, 10, "15 | 10"]] },
+];
+const gameEvents = ["game:state", "game:move", "draw:offered", "game:over", "game:save-failed"] as const;
 
 function inviteId(value: string) {
   const code = value.trim();
@@ -35,11 +41,15 @@ function inviteId(value: string) {
   }
 }
 
-export function OnlinePlay({ apiUrl, token, userId, initialGameId }: {
+export function OnlinePlay({ apiUrl, token, userId, initialGameId, autoSearch = false, initialControl, rating, modeSwitcher }: {
   apiUrl: string;
   token: string;
   userId: string;
   initialGameId: string | null;
+  autoSearch?: boolean;
+  initialControl?: string;
+  rating?: number | null;
+  modeSwitcher?: ReactNode;
 }) {
   const socket = useRef<Socket | null>(null);
   const room = useRef(initialGameId);
@@ -49,7 +59,9 @@ export function OnlinePlay({ apiUrl, token, userId, initialGameId }: {
   const [error, setError] = useState("");
   const [link, setLink] = useState("");
   const [joinInput, setJoinInput] = useState("");
-  const [control, setControl] = useState("180+2");
+  const [control, setControl] = useState(initialControl ?? "180+0");
+  const [searching, setSearching] = useState(false);
+  const autoStarted = useRef(false);
 
   const game = snapshot?.game;
   const chess = useMemo(() => new Chess(game?.fen), [game?.fen]);
@@ -81,7 +93,21 @@ export function OnlinePlay({ apiUrl, token, userId, initialGameId }: {
         .catch((failure: Error) => setError(failure.message));
     });
     connection.on("disconnect", () => setConnected(false));
-    connection.on("connect_error", () => setError("Не удалось подключиться к серверу игры."));
+    connection.on("connect_error", () => setError("O‘yin serveriga ulanib bo‘lmadi."));
+    connection.on("queue:matched", (match: { gameId: string }) => {
+      setSearching(false);
+      if (room.current === match.gameId) return;
+      room.current = match.gameId;
+      void send(connection, "game:join", { gameId: match.gameId }).catch((failure: Error) => setError(failure.message));
+    });
+    connection.on("queue:left", () => {
+      setSearching(false);
+      setError("Navbatdan chiqdingiz.");
+    });
+    connection.on("game:saved", (game: Game) => {
+      receive(game);
+      window.dispatchEvent(new Event("chessdosh:ratings-updated"));
+    });
     for (const event of gameEvents) connection.on(event, receive);
     return () => {
       socket.current = null;
@@ -89,7 +115,7 @@ export function OnlinePlay({ apiUrl, token, userId, initialGameId }: {
     };
   }, [apiUrl, token, receive, send]);
 
-  async function run(action: (connection: Socket) => Promise<void>) {
+  const run = useCallback(async (action: (connection: Socket) => Promise<void>) => {
     const connection = socket.current;
     if (!connection?.connected || busy) return;
     setBusy(true);
@@ -101,9 +127,9 @@ export function OnlinePlay({ apiUrl, token, userId, initialGameId }: {
     } finally {
       setBusy(false);
     }
-  }
+  }, [busy]);
 
-  async function join(connection: Socket, id: string) {
+  const join = useCallback(async (connection: Socket, id: string) => {
     const previous = room.current;
     room.current = id;
     try {
@@ -114,7 +140,7 @@ export function OnlinePlay({ apiUrl, token, userId, initialGameId }: {
       room.current = previous;
       throw failure;
     }
-  }
+  }, [send]);
 
   function create() {
     void run(async (connection) => {
@@ -126,9 +152,9 @@ export function OnlinePlay({ apiUrl, token, userId, initialGameId }: {
         signal: AbortSignal.timeout(7000),
       });
       const data = await response.json();
-      if (!response.ok && response.status !== 409) throw new Error(data.message ?? "Не удалось создать комнату.");
+      if (!response.ok && response.status !== 409) throw new Error(data.message ?? "Xona yaratib bo‘lmadi.");
       const id = response.ok ? data.id : data.gameId;
-      if (typeof id !== "string") throw new Error(data.message ?? "Не удалось открыть комнату.");
+      if (typeof id !== "string") throw new Error(data.message ?? "Xonani ochib bo‘lmadi.");
       if (response.ok) {
         room.current = id;
         receive(data as Game);
@@ -142,51 +168,95 @@ export function OnlinePlay({ apiUrl, token, userId, initialGameId }: {
     void run((connection) => send(connection, event, { gameId: game.id, ...data }));
   }
 
-  const canOpenRoom = connected && !busy && (!game || game.status === "FINISHED");
+  const canOpenRoom = connected && !busy && !searching && (!game || game.status === "FINISHED");
   const opponent = side === "w" ? "b" : "w";
+
+  const startQueue = useCallback(async (connection: Socket) => {
+    const [base, inc] = control.split("+").map(Number);
+    const reply = await connection.timeout(5000).emitWithAck("queue:join", { base, inc }) as
+      | { ok: true; queued: boolean; match?: { gameId: string; color: Color } }
+      | { ok: false; error: { message: string } };
+    if (!reply.ok) throw new Error(reply.error.message);
+    setSearching(reply.queued);
+    if (reply.match && room.current !== reply.match.gameId) {
+      room.current = reply.match.gameId;
+      await join(connection, reply.match.gameId);
+    }
+  }, [control, join]);
+
+  const leaveQueue = useCallback(async (connection: Socket) => {
+    await connection.timeout(5000).emitWithAck("queue:leave");
+    setSearching(false);
+  }, []);
+
+  useEffect(() => {
+    if (!connected || !autoSearch || autoStarted.current || !socket.current || game) return;
+    autoStarted.current = true;
+    void run(startQueue);
+  }, [autoSearch, connected, game, run, startQueue]);
   return (
-    <section className="play-layout online-play" aria-label="Онлайн-партия">
+    <section className="play-layout play-page-layout online-play" aria-label="Онлайн-партия">
       <div>
-        <ClockView name={game?.players[opponent]?.username ?? "Соперник"} remainingMs={game?.clocks[opponent]}
+        <div className="board-player-card"><div className="avatar bot-avatar">♟</div><div><strong>{game?.players[opponent]?.username ?? "Raqib"}</strong><small>{game?.status === "ACTIVE" ? "Partiyada" : "Kutilmoqda"}</small></div></div>
+        <ClockView name={game?.players[opponent]?.username ?? "Raqib"} remainingMs={game?.clocks[opponent]}
           receivedAt={snapshot?.at} active={!!game?.clockRunning && game.turn === opponent} />
         <ChessBoard key={game?.id} chess={chess} color={side} lastMove={game?.lastMove}
           canMove={connected && !busy && game?.status === "ACTIVE" && game.turn === side}
           onMove={(move) => gameAction("game:move", move)} />
-        <ClockView name={game?.players[side]?.username ?? "Вы"} remainingMs={game?.clocks[side]}
+        <ClockView name={game?.players[side]?.username ?? "Siz"} remainingMs={game?.clocks[side]}
           receivedAt={snapshot?.at} active={!!game?.clockRunning && game.turn === side} />
+        <div className="board-player-card bottom-player"><div className="avatar player-avatar">{userId.slice(0, 1).toUpperCase()}</div><div><strong>Siz</strong><small>Oq donalar · {game?.opening.title ?? "Yangi partiya"}</small></div><span className="player-rating"><Activity size={14} /> {rating ?? "—"}</span></div>
       </div>
       <aside className="side-card online-panel">
-        <h2>{game?.opening.title ?? "Онлайн-партия"}</h2>
-        <p role="status">{!connected ? "Подключение к серверу…" : game?.status === "WAITING" ? "Ожидание соперника" : game?.status === "ACTIVE" ? (game.turn === side ? "Ваш ход" : "Ход соперника") : game ? `Партия завершена${game.result ? ` · ${game.result}` : ""}` : "Создайте комнату или войдите по ссылке."}</p>
+        {modeSwitcher}
+        <div className="panel-title-row"><div><p className="eyebrow">ONLAYN PARTIYA</p><h2>{game?.opening.title ?? "O‘yin sozlamalari"}</h2></div><span className={`connection-indicator${connected ? " connected" : ""}`}><Circle size={9} fill="currentColor" />{connected ? "Ulangan" : "Ulanmoqda"}</span></div>
+        <p className="online-status" role="status">{searching ? "Sizga mos raqib qidirilmoqda…" : !connected ? "O‘yin serveriga ulanmoqda…" : game?.status === "WAITING" ? "Do‘stingiz xonaga qo‘shilishini kutyapmiz" : game?.status === "ACTIVE" ? (game.turn === side ? "Sizning navbatingiz" : "Raqib yurmoqda") : game ? `Partiya yakunlandi${game.result ? ` · ${game.result}` : ""}${game.saveStatus === "saved" ? " · Reyting saqlandi" : game.saveStatus === "failed" ? " · Reyting saqlanmadi" : ""}` : "Rejimni tanlang yoki do‘stingizga xona yarating."}</p>
         {error && <p className="error" role="alert">{error}</p>}
         {(!game || game.status === "FINISHED") && <>
-          <label htmlFor="time-control">Контроль времени</label>
-          <select id="time-control" value={control} onChange={(event) => setControl(event.target.value)}>
-            {controls.map(([base, inc]) => <option key={`${base}+${inc}`} value={`${base}+${inc}`}>{base / 60}+{inc}</option>)}
-          </select>
-          <Button disabled={!canOpenRoom} onClick={create}>Создать комнату</Button>
+          <div className="time-control-groups">
+            {controls.map((group) => (
+              <div className="time-control-group" key={group.group}>
+                <p className="eyebrow">{group.group}</p>
+                <div className="time-control-grid">
+                  {group.choices.map(([base, inc, label]) => {
+                    const value = `${base}+${inc}`;
+                    return <button className={`time-control${control === value ? " active" : ""}`} key={value} disabled={searching || busy} onClick={() => setControl(value)}>{label}</button>;
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="online-actions">
+            {searching ? (
+              <Button className="wide-button" variant="secondary" disabled={!connected || busy} onClick={() => void run(leaveQueue)}><Search size={16} /> Qidiruvni to‘xtatish</Button>
+            ) : (
+              <Button className="wide-button" disabled={!connected || busy || !canOpenRoom} onClick={() => void run(startQueue)}><Search size={16} /> Raqib izlash</Button>
+            )}
+            <Button className="wide-button" variant="secondary" disabled={!canOpenRoom} onClick={create}><Swords size={16} /> Xona yaratish</Button>
+          </div>
           <form className="online-panel" onSubmit={(event) => {
             event.preventDefault();
             const id = inviteId(joinInput);
             if (id) void run((connection) => join(connection, id));
           }}>
-            <label htmlFor="join-room">Ссылка или код комнаты</label>
+            <label htmlFor="join-room">Taklif kodi yoki havolasi</label>
             <input id="join-room" value={joinInput} onChange={(event) => setJoinInput(event.target.value)} required />
-            <Button type="submit" variant="secondary" disabled={!canOpenRoom}>Войти в комнату</Button>
+            <Button type="submit" variant="secondary" disabled={!canOpenRoom}><Copy size={15} /> Xonaga qo‘shilish</Button>
           </form>
         </>}
         {game?.status === "WAITING" && <>
-          <label htmlFor="invite-link">Приглашение соперника</label>
+          <label htmlFor="invite-link">Do‘stingizga taklif yuboring</label>
           <input id="invite-link" readOnly value={link} onFocus={(event) => event.target.select()} />
-          <Button variant="secondary" disabled={!connected || busy} onClick={() => gameAction("game:resign")}>Отменить комнату</Button>
+          <Button variant="secondary" disabled={!connected || busy} onClick={() => gameAction("game:resign")}>Xonani yopish</Button>
         </>}
         {game?.status === "ACTIVE" && <div className="online-controls">
           <Button variant="secondary" disabled={!connected || busy || game.drawOfferedBy === side}
             onClick={() => gameAction(game.drawOfferedBy === opponent ? "draw:accept" : "draw:offer")}>
-            {game.drawOfferedBy === opponent ? "Принять ничью" : game.drawOfferedBy === side ? "Ничья предложена" : "Предложить ничью"}
+            {game.drawOfferedBy === opponent ? "Durangni qabul qilish" : game.drawOfferedBy === side ? "Durang taklif qilindi" : "Durang taklif qilish"}
           </Button>
-          <Button variant="secondary" disabled={!connected || busy} onClick={() => gameAction("game:resign")}>Сдаться</Button>
+          <Button variant="secondary" disabled={!connected || busy} onClick={() => gameAction("game:resign")}>Taslim bo‘lish</Button>
         </div>}
+        <div className="pool-note"><ShieldCheck size={15} /><span>Bullet, Blits va Rapid reytinglari alohida hisoblanadi.</span></div>
       </aside>
     </section>
   );
