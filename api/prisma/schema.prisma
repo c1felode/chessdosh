@@ -1,0 +1,120 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "cjs"
+  importFileExtension = ""
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  STUDENT
+  TEACHER
+  ADMIN
+}
+
+enum Language {
+  ru
+  uz
+  en
+}
+
+enum Category {
+  BULLET
+  BLITZ
+  RAPID
+  CLASSICAL
+}
+
+enum GameResult {
+  WHITE_WIN
+  BLACK_WIN
+  DRAW
+}
+
+enum GameTermination {
+  checkmate
+  stalemate
+  draw
+  agreement
+  timeout
+  resign
+}
+
+model User {
+  id            String        @id @default(cuid())
+  username      String        @unique
+  name          String
+  passwordHash  String
+  role          Role          @default(STUDENT)
+  lang          Language      @default(ru)
+  createdAt     DateTime      @default(now())
+  ratings       Rating[]
+  taughtClasses Class[]       @relation("ClassTeacher")
+  memberships   ClassMember[]
+  whiteGames    Game[]        @relation("WhitePlayer")
+  blackGames    Game[]        @relation("BlackPlayer")
+}
+
+model Rating {
+  userId   String
+  category Category
+  value    Int      @default(800)
+  games    Int      @default(0)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, category])
+}
+
+model Class {
+  id        String        @id @default(cuid())
+  name      String
+  code      String        @unique
+  teacherId String
+  teacher   User          @relation("ClassTeacher", fields: [teacherId], references: [id], onDelete: Restrict)
+  members   ClassMember[]
+
+  @@index([teacherId])
+}
+
+model ClassMember {
+  classId String
+  userId  String
+  class   Class  @relation(fields: [classId], references: [id], onDelete: Cascade)
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([classId, userId])
+  @@index([userId])
+}
+
+model Game {
+  id                String          @id @db.Uuid
+  whiteId           String
+  blackId           String
+  white             User            @relation("WhitePlayer", fields: [whiteId], references: [id], onDelete: Restrict)
+  black             User            @relation("BlackPlayer", fields: [blackId], references: [id], onDelete: Restrict)
+  category          Category
+  baseSeconds       Int
+  incSeconds        Int
+  result            GameResult
+  termination       GameTermination
+  fen               String
+  pgn               String
+  moves             String[]
+  lastFrom          String?
+  lastTo            String?
+  lastPromotion     String?
+  whiteClockMs      Int
+  blackClockMs      Int
+  whiteRatingBefore Int?
+  blackRatingBefore Int?
+  whiteRatingAfter  Int?
+  blackRatingAfter  Int?
+  createdAt         DateTime
+  endedAt           DateTime
+
+  @@index([whiteId, endedAt])
+  @@index([blackId, endedAt])
+}
