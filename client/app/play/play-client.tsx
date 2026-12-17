@@ -3,6 +3,7 @@
 import { Chess } from "chess.js";
 import { useSearchParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
+import { Sparkles, UserRound } from "lucide-react";
 import { ChessBoard } from "../chess-board";
 import { BotPlay } from "../ui/bot-play";
 import { ModeSwitcher, type PlayMode } from "../ui/mode-switcher";
@@ -26,7 +27,7 @@ function GuestPlay({ modeSwitcher, control, setControl }: {
   return (
     <section className="play-layout play-page-layout">
       <div className="play-board-column">
-        <div className="board-player-card"><div className="avatar bot-avatar">♟</div><div><strong>Onlayn raqib</strong><small>Yaqin reytingdagi o‘yinchi</small></div><span className="player-rating">—</span></div>
+        <div className="board-player-card"><div className="avatar bot-avatar"><UserRound size={19} /></div><div><strong>Onlayn raqib</strong><small>Yaqin reytingdagi o‘yinchi</small></div><span className="player-rating">—</span></div>
         <ChessBoard chess={chess} canMove={false} onMove={() => undefined} />
         <div className="board-player-card bottom-player"><div className="avatar player-avatar">S</div><div><strong>Siz</strong><small>Oq donalar · mehmon</small></div><span className="engine-status">Demo taxta</span></div>
       </div>
@@ -43,7 +44,7 @@ function GuestPlay({ modeSwitcher, control, setControl }: {
             </div>
           </div>
         ))}
-        <div className="signin-callout"><span className="callout-icon">♞</span><div><strong>Onlayn qidiruvga tayyormisiz?</strong><small>Hisobga kiring, reytingingizni saqlang va raqib toping.</small></div></div>
+        <div className="signin-callout"><span className="callout-icon"><Sparkles size={22} /></span><div><strong>Onlayn qidiruvga tayyormisiz?</strong><small>Hisobga kiring, reytingingizni saqlang va raqib toping.</small></div></div>
         <button className="ui-button ui-button-primary wide-button" onClick={() => window.dispatchEvent(new Event("chessdosh:open-auth"))}>Kirish va raqib izlash</button>
         <p className="form-note">Reytinglar Bullet, Blits va Rapid uchun alohida yuritiladi.</p>
       </aside>

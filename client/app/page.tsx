@@ -39,7 +39,7 @@ export default function HomePage() {
         </div>
         <div className="banner-art" aria-hidden="true">
           <span className="banner-orbit orbit-one" /><span className="banner-orbit orbit-two" />
-          <span className="banner-piece">♞</span><span className="banner-crown"><Crown size={24} /></span>
+          <span className="banner-piece"><Swords size={122} strokeWidth={1.35} /></span><span className="banner-crown"><Crown size={24} /></span>
           <span className="banner-stat"><Trophy size={15} /> BRONZA LIGASI</span>
         </div>
       </section>

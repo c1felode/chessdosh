@@ -2,18 +2,10 @@
 
 import type { Chess, Color, Square } from "chess.js";
 import { useTranslations } from "next-intl";
-import { Chessboard } from "react-chessboard";
-import { useState, useSyncExternalStore, type CSSProperties } from "react";
+import { Chessboard, defaultPieces } from "react-chessboard";
+import { useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { Button } from "./ui/button";
 import { boards, useAppearance, type Appearance } from "./appearance";
-
-const glyphs = {
-  wK: "♔", wQ: "♕", wR: "♖", wB: "♗", wN: "♘", wP: "♙",
-  bK: "♚", bQ: "♛", bR: "♜", bB: "♝", bN: "♞", bP: "♟",
-};
-const pieces = Object.fromEntries(Object.entries(glyphs).map(([name, glyph]) => [name, () => (
-  <span className="chess-piece" aria-hidden="true">{glyph}</span>
-)]));
 
 const promotions = ["q", "r", "b", "n"] as const;
 const reducedMotion = "(prefers-reduced-motion: reduce)";
@@ -26,14 +18,16 @@ function subscribeMotion(listener: () => void) {
 }
 
 export type BoardMove = { from: Square; to: Square; promotion?: (typeof promotions)[number] };
+type MoveAnnotation = { square: Square; grade: string; label: string; mark: ReactNode; key: string };
 
-export function ChessBoard({ chess, onMove, canMove, color = "w", lastMove, preview }: {
+export function ChessBoard({ chess, onMove, canMove, color = "w", lastMove, preview, moveAnnotation }: {
   chess: Chess;
   onMove: (move: BoardMove) => void;
   canMove: boolean;
   color?: Color;
   lastMove?: { from: string; to: string } | null;
   preview?: Appearance;
+  moveAnnotation?: MoveAnnotation;
 }) {
   const saved = useAppearance();
   const appearance = preview ?? saved;
@@ -92,7 +86,7 @@ export function ChessBoard({ chess, onMove, canMove, color = "w", lastMove, prev
         <Chessboard options={{
           position: fen,
           boardOrientation: color === "w" ? "white" : "black",
-          pieces,
+          pieces: defaultPieces,
           lightSquareStyle: { background: light },
           darkSquareStyle: { background: dark },
           lightSquareNotationStyle: { color: "var(--board-ink)" },
@@ -118,6 +112,11 @@ export function ChessBoard({ chess, onMove, canMove, color = "w", lastMove, prev
             <div className="board-square-content" style={squareStyles[square]}>
               {children}
               {appearance.legal && isSquare(square) && legalSquares.has(square) && <span className="board-legal" aria-hidden="true" />}
+              {moveAnnotation?.square === square && <span key={moveAnnotation.key}
+                className={`board-move-annotation grade-${moveAnnotation.grade}`}
+                title={moveAnnotation.label} aria-label={`${moveAnnotation.label} bahosi`} role="img">
+                {moveAnnotation.mark}
+              </span>}
               {canPlay && appearance.motion !== "drag" && <button
                 type="button"
                 className="board-keyboard-target"

@@ -153,9 +153,9 @@ export function LearningPath({ module }: { module: Module }) {
         </div>
         <div className="learning-hero-art" aria-hidden="true">
           <div className="orbit-ring" /><div className="orbit-ring ring-two" />
-          <span className="learning-hero-piece">{isPuzzles ? "♞" : "♘"}</span>
+          <span className="learning-hero-piece"><Sparkles size={104} strokeWidth={1.25} /></span>
           <span className="hero-level-tag"><Trophy size={14} /> {isPuzzles ? "TAKTIKA" : "YANGI DARS"}</span>
-          <span className="hero-spark spark-one">✦</span><span className="hero-spark spark-two">✦</span>
+          <span className="hero-spark spark-one"><Sparkles size={17} /></span><span className="hero-spark spark-two"><Sparkles size={12} /></span>
         </div>
       </section>
 

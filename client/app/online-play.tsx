@@ -1,12 +1,16 @@
 "use client";
 
 import { Chess, type Color } from "chess.js";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { io, type Socket } from "socket.io-client";
-import { Activity, Circle, Copy, Search, ShieldCheck, Swords } from "lucide-react";
+import { Activity, Circle, Copy, Search, ShieldCheck, Swords, UserRound, BookOpen } from "lucide-react";
 import { ChessBoard } from "./chess-board";
 import { ClockView } from "./clock-view";
 import { Button } from "./ui/button";
+import { GameResultDialog } from "./ui/game-result-dialog";
+import { MatchFoundDialog } from "./ui/match-found-dialog";
+import { pgnFromMoves } from "./game-review";
 
 type Game = {
   id: string;
@@ -17,10 +21,12 @@ type Game = {
   clocks: Record<Color, number>;
   clockRunning: boolean;
   serverTime: number;
+  moves: string[];
   drawOfferedBy: Color | null;
   opening: { title: string };
   lastMove: { from: string; to: string } | null;
   result: string | null;
+  ratingChanges?: Record<Color, { before: number; after: number }> | null;
   saveStatus?: "pending" | "saved" | "failed";
 };
 type Reply = { ok: true; game: Game } | { ok: false; error: { message: string } };
@@ -51,6 +57,7 @@ export function OnlinePlay({ apiUrl, token, userId, initialGameId, autoSearch = 
   rating?: number | null;
   modeSwitcher?: ReactNode;
 }) {
+  const router = useRouter();
   const socket = useRef<Socket | null>(null);
   const room = useRef(initialGameId);
   const [snapshot, setSnapshot] = useState<{ game: Game; at: number } | null>(null);
@@ -61,6 +68,8 @@ export function OnlinePlay({ apiUrl, token, userId, initialGameId, autoSearch = 
   const [joinInput, setJoinInput] = useState("");
   const [control, setControl] = useState(initialControl ?? "180+0");
   const [searching, setSearching] = useState(false);
+  const [resultDismissedFor, setResultDismissedFor] = useState<string | null>(null);
+  const [matchFoundFor, setMatchFoundFor] = useState<string | null>(null);
   const autoStarted = useRef(false);
 
   const game = snapshot?.game;
@@ -96,6 +105,7 @@ export function OnlinePlay({ apiUrl, token, userId, initialGameId, autoSearch = 
     connection.on("connect_error", () => setError("O‘yin serveriga ulanib bo‘lmadi."));
     connection.on("queue:matched", (match: { gameId: string }) => {
       setSearching(false);
+      setMatchFoundFor(match.gameId);
       if (room.current === match.gameId) return;
       room.current = match.gameId;
       void send(connection, "game:join", { gameId: match.gameId }).catch((failure: Error) => setError(failure.message));
@@ -170,23 +180,30 @@ export function OnlinePlay({ apiUrl, token, userId, initialGameId, autoSearch = 
 
   const canOpenRoom = connected && !busy && !searching && (!game || game.status === "FINISHED");
   const opponent = side === "w" ? "b" : "w";
+  const playerWon = !!game && game.status === "FINISHED" &&
+    ((side === "w" && game.result === "1-0") || (side === "b" && game.result === "0-1"));
 
   const startQueue = useCallback(async (connection: Socket) => {
+    setMatchFoundFor(null);
     const [base, inc] = control.split("+").map(Number);
     const reply = await connection.timeout(5000).emitWithAck("queue:join", { base, inc }) as
       | { ok: true; queued: boolean; match?: { gameId: string; color: Color } }
       | { ok: false; error: { message: string } };
     if (!reply.ok) throw new Error(reply.error.message);
     setSearching(reply.queued);
-    if (reply.match && room.current !== reply.match.gameId) {
-      room.current = reply.match.gameId;
-      await join(connection, reply.match.gameId);
+    if (reply.match) {
+      setMatchFoundFor(reply.match.gameId);
+      if (room.current !== reply.match.gameId) {
+        room.current = reply.match.gameId;
+        await join(connection, reply.match.gameId);
+      }
     }
   }, [control, join]);
 
   const leaveQueue = useCallback(async (connection: Socket) => {
     await connection.timeout(5000).emitWithAck("queue:leave");
     setSearching(false);
+    setMatchFoundFor(null);
   }, []);
 
   useEffect(() => {
@@ -197,7 +214,7 @@ export function OnlinePlay({ apiUrl, token, userId, initialGameId, autoSearch = 
   return (
     <section className="play-layout play-page-layout online-play" aria-label="Онлайн-партия">
       <div>
-        <div className="board-player-card"><div className="avatar bot-avatar">♟</div><div><strong>{game?.players[opponent]?.username ?? "Raqib"}</strong><small>{game?.status === "ACTIVE" ? "Partiyada" : "Kutilmoqda"}</small></div></div>
+        <div className="board-player-card"><div className="avatar bot-avatar"><UserRound size={19} /></div><div><strong>{game?.players[opponent]?.username ?? "Raqib"}</strong><small>{game?.status === "ACTIVE" ? "Partiyada" : "Kutilmoqda"}</small></div></div>
         <ClockView name={game?.players[opponent]?.username ?? "Raqib"} remainingMs={game?.clocks[opponent]}
           receivedAt={snapshot?.at} active={!!game?.clockRunning && game.turn === opponent} />
         <ChessBoard key={game?.id} chess={chess} color={side} lastMove={game?.lastMove}
@@ -256,8 +273,28 @@ export function OnlinePlay({ apiUrl, token, userId, initialGameId, autoSearch = 
           </Button>
           <Button variant="secondary" disabled={!connected || busy} onClick={() => gameAction("game:resign")}>Taslim bo‘lish</Button>
         </div>}
+        {game?.status === "FINISHED" && <Button variant="secondary" onClick={() => router.push(`/play/review/${game.id}?color=${side}`)}>
+          <BookOpen size={16} /> Partiya hisoboti
+        </Button>}
         <div className="pool-note"><ShieldCheck size={15} /><span>Bullet, Blits va Rapid reytinglari alohida hisoblanadi.</span></div>
       </aside>
+      {playerWon && game && resultDismissedFor !== game.id && (
+        <GameResultDialog
+          title="G‘alaba!"
+          opponent={game.players[opponent]?.username ?? "Raqib"}
+          pgn={pgnFromMoves(game.moves, game.result ?? "*")}
+          color={side}
+          ratingChange={game.ratingChanges ? game.ratingChanges[side].after - game.ratingChanges[side].before : null}
+          onReview={() => router.push(`/play/review/${game.id}?color=${side}`)}
+          onClose={() => setResultDismissedFor(game.id)}
+        />
+      )}
+      {game?.status === "ACTIVE" && matchFoundFor === game.id && (
+        <MatchFoundDialog
+          opponent={game.players[opponent]?.username ?? "Raqib"}
+          onClose={() => setMatchFoundFor(null)}
+        />
+      )}
     </section>
   );
 }
