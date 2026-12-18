@@ -34,6 +34,12 @@ export function BotPlay() {
   const [soundEnabled, setSoundEnabled] = useState(false);
   const [moveIndex, setMoveIndex] = useState<number | null>(null);
   const [activeTab, setActiveTab] = useState("Yurishlar");
+  const movesRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const panel = movesRef.current;
+    if (panel && moveIndex === null) panel.scrollTop = panel.scrollHeight;
+  }, [chess, moveIndex, activeTab, feedback]);
 
   useEffect(() => {
     const toggleSound = () => setSoundEnabled((enabled) => !enabled);
@@ -197,7 +203,7 @@ export function BotPlay() {
         </div>
         <div className="game-panel-heading"><span><Activity size={14} /> {movePairs.length ? chess.history().length < 6 ? "O‘yin boshlandi" : "Partiya davom etmoqda" : "Ochilish"}</span><span className="game-analysis-engine">● Stockfish</span></div>
         <div className="game-opening-name">{chess.history().length >= 4 ? "Ochilish davom etmoqda" : "Erkin partiya"}<small>Daraja {botLevel}/8</small></div>
-        {activeTab === "Yurishlar" && <div className="game-move-list">
+        {activeTab === "Yurishlar" && <div className="game-panel-body game-move-list" ref={movesRef} aria-label="Partiya yurishlari">
           {movePairs.length ? movePairs.map((pair,index) => <div className="game-move-pair" key={pair.number}><span className="game-move-number">{pair.number}.</span><button className={moveIndex === index * 2 + 1 ? "active" : ""} onClick={() => setMoveIndex(index * 2 + 1)}>{pair.white}</button><button className={moveIndex === index * 2 + 2 ? "active" : ""} onClick={() => setMoveIndex(index * 2 + 2)}>{pair.black ?? ""}</button></div>) : <p className="game-empty-moves">Yurishlar shu yerda ko‘rinadi</p>}
           {feedback && <div className="bot-live-feedback"><strong>Yurish izohi</strong><p>{feedback}</p></div>}
         </div>}

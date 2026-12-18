@@ -125,7 +125,7 @@ export function OnlinePlay({
   const queryClient = useQueryClient();
   const socket = useRef<Socket | null>(null);
   const room = useRef(initialGameId);
-  const movesEndRef = useRef<HTMLDivElement | null>(null);
+  const panelBodyRef = useRef<HTMLDivElement | null>(null);
   const autoStarted = useRef(false);
   const sideRef = useRef<Color>("w");
 
@@ -185,10 +185,11 @@ export function OnlinePlay({
   };
 
   useEffect(() => {
-    if (moveIndex === null) {
-      movesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    const panel = panelBodyRef.current;
+    if (panel && activeTab === "Yurishlar" && moveIndex === null) {
+      panel.scrollTop = panel.scrollHeight;
     }
-  }, [game?.moves.length, moveIndex]);
+  }, [game?.moves.length, moveIndex, activeTab]);
 
   const receive = useCallback(
     (incoming: Game) => {
@@ -674,7 +675,7 @@ export function OnlinePlay({
           </span>
         </div>
 
-        <div className="game-panel-body">
+        <div className="game-panel-body" ref={panelBodyRef}>
           {error && (
             <p className="error" role="alert" style={{ marginBottom: 10 }}>
               {error}
@@ -712,7 +713,6 @@ export function OnlinePlay({
                       </div>
                     );
                   })}
-                  <div ref={movesEndRef} />
                 </>
               ) : (
                 <div className="game-empty-state">Yurishlar shu yerda ko‘rinadi</div>
