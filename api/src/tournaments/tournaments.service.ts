@@ -1,14 +1,35 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  OnModuleDestroy,
+  OnModuleInit,
+} from '@nestjs/common';
 import { z } from 'zod';
 import { AuthService } from '../auth/auth.service';
 import { ClassesService } from '../classes/classes.service';
 import { DatabaseService } from '../database.service';
-import { Role, TournamentFormat, TournamentStatus } from '../generated/prisma/client';
-import { timeControl, type TimeControl } from '../games/game-input';
+import { GameResult, Role, TournamentFormat, TournamentStatus } from '../generated/prisma/client';
+import { type TimeControl } from '../games/game-input';
 import { GamesService } from '../games/games.service';
 import type { createTournamentInput } from './tournament-input';
 
-type CreateInput = z.output<typeof createTournamentInput>;
+type CreateInput = z.output<typeof createTournamentInput> & {
+  classId?: string | null;
+  maxParticipants?: number;
+  bestOf?: number;
+};
+
+function resolveCategory(base: number, inc: number): TimeControl['category'] {
+  const total = base + inc * 40;
+  if (total < 180) return 'BULLET';
+  if (total < 600) return 'BLITZ';
+  if (total < 1800) return 'RAPID';
+  return 'CLASSICAL';
+}
 
 export function roundRobin(ids: string[]): Array<Array<[string, string]>> {
   const players: Array<string | null> = ids.length % 2 === 0 ? [...ids] : [...ids, null];
@@ -46,26 +67,153 @@ export function swissPairing(
 }
 
 @Injectable()
-export class TournamentsService {
+export class TournamentsService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(TournamentsService.name);
+  private unsubscribeGames?: () => void;
+
   constructor(
     private readonly database: DatabaseService,
     private readonly auth: AuthService,
     private readonly classes: ClassesService,
     private readonly games: GamesService,
-  ) {}
+  ) { }
+
+  onModuleInit() {
+    this.unsubscribeGames = this.games.onUpdate((event, state) => {
+      if (event !== 'game:over' || !state.tournamentId) return;
+
+      const raw = state.result as string | null | undefined;
+      let result: GameResult | null = null;
+      if (raw === 'WHITE_WIN' || raw === 'white') result = GameResult.WHITE_WIN;
+      else if (raw === 'BLACK_WIN' || raw === 'black') result = GameResult.BLACK_WIN;
+      else if (raw === 'DRAW' || raw === 'draw') result = GameResult.DRAW;
+
+      if (!result) return;
+
+      void this.applyGameResult(state.id, result).catch((error) => {
+        this.logger.error(`Failed to apply tournament result for game ${state.id}.`, error);
+      });
+    });
+  }
+
+  onModuleDestroy() {
+    this.unsubscribeGames?.();
+  }
+
+  async applyGameResult(gameId: string, result: GameResult) {
+    await this.database.client.$transaction(async (tx) => {
+      const pairing = await tx.tournamentPairing.findFirst({
+        where: { gameId, resultApplied: false },
+      });
+      if (!pairing) return;
+
+      const whiteDelta = result === GameResult.WHITE_WIN ? 1 : result === GameResult.DRAW ? 0.5 : 0;
+      const blackDelta = result === GameResult.BLACK_WIN ? 1 : result === GameResult.DRAW ? 0.5 : 0;
+
+      const whiteWon = result === GameResult.WHITE_WIN;
+      const blackWon = result === GameResult.BLACK_WIN;
+      const isDraw = result === GameResult.DRAW;
+
+      await tx.participant.update({
+        where: {
+          tournamentId_userId: {
+            tournamentId: pairing.tournamentId,
+            userId: pairing.whiteId,
+          },
+        },
+        data: {
+          points: { increment: whiteDelta },
+          wins: { increment: whiteWon ? 1 : 0 },
+          draws: { increment: isDraw ? 1 : 0 },
+          losses: { increment: blackWon ? 1 : 0 },
+        },
+      });
+
+      if (pairing.blackId) {
+        await tx.participant.update({
+          where: {
+            tournamentId_userId: {
+              tournamentId: pairing.tournamentId,
+              userId: pairing.blackId,
+            },
+          },
+          data: {
+            points: { increment: blackDelta },
+            wins: { increment: blackWon ? 1 : 0 },
+            draws: { increment: isDraw ? 1 : 0 },
+            losses: { increment: whiteWon ? 1 : 0 },
+          },
+        });
+      }
+
+      await tx.tournamentPairing.update({
+        where: { id: pairing.id },
+        data: {
+          whiteWins: { increment: whiteWon ? 1 : 0 },
+          blackWins: { increment: blackWon ? 1 : 0 },
+          draws: { increment: isDraw ? 1 : 0 },
+          winnerId: whiteWon ? pairing.whiteId : blackWon ? pairing.blackId : null,
+          resultApplied: true,
+        },
+      });
+
+      const [participants, appliedPairings] = await Promise.all([
+        tx.participant.findMany({
+          where: { tournamentId: pairing.tournamentId },
+          select: { userId: true, points: true },
+        }),
+        tx.tournamentPairing.findMany({
+          where: { tournamentId: pairing.tournamentId, resultApplied: true },
+          select: { whiteId: true, blackId: true },
+        }),
+      ]);
+
+      const pointsMap = new Map(participants.map((p) => [p.userId, p.points]));
+      const buchholzMap = new Map<string, number>();
+
+      for (const p of appliedPairings) {
+        if (!p.blackId) continue;
+        buchholzMap.set(
+          p.whiteId,
+          (buchholzMap.get(p.whiteId) ?? 0) + (pointsMap.get(p.blackId) ?? 0),
+        );
+        buchholzMap.set(
+          p.blackId,
+          (buchholzMap.get(p.blackId) ?? 0) + (pointsMap.get(p.whiteId) ?? 0),
+        );
+      }
+
+      for (const participant of participants) {
+        await tx.participant.update({
+          where: {
+            tournamentId_userId: {
+              tournamentId: pairing.tournamentId,
+              userId: participant.userId,
+            },
+          },
+          data: { buchholz: buchholzMap.get(participant.userId) ?? 0 },
+        });
+      }
+    });
+  }
 
   async create(userId: string, input: CreateInput) {
-    await this.requireOwner(userId, input.classId);
-    const control = timeControl(input.base, input.inc);
+    await this.requireOwner(userId, input.classId ?? null);
+    const category = input.category ?? resolveCategory(input.base, input.inc);
+
     return this.database.client.tournament.create({
       data: {
         name: input.name,
         creatorId: userId,
-        classId: input.classId,
-        format: input.format ? TournamentFormat[input.format as keyof typeof TournamentFormat] : TournamentFormat.ROUND_ROBIN,
-        baseSeconds: control.base,
-        incSeconds: control.inc,
-        category: control.category,
+        classId: input.classId ?? null,
+        format: input.format
+          ? TournamentFormat[input.format as keyof typeof TournamentFormat]
+          : TournamentFormat.ROUND_ROBIN,
+        baseSeconds: input.base,
+        incSeconds: input.inc,
+        category,
+        maxParticipants: input.maxParticipants ?? 16,
+        bestOf: input.bestOf ?? 1,
       },
     });
   }
@@ -77,9 +225,16 @@ export class TournamentsService {
     });
     const classIds = memberships.map(({ classId }) => classId);
     return this.database.client.tournament.findMany({
-      where: { OR: [{ creatorId: userId }, { classId: { in: classIds } }] },
+      where: {
+        OR: [
+          { creatorId: userId },
+          { classId: null },
+          ...(classIds.length > 0 ? [{ classId: { in: classIds } }] : []),
+        ],
+      },
       include: { _count: { select: { participants: true } } },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 20,
     });
   }
 
@@ -92,17 +247,25 @@ export class TournamentsService {
   }
 
   async join(userId: string, id: string) {
-    const tournament = await this.database.client.tournament.findUnique({ where: { id } });
+    const tournament = await this.database.client.tournament.findUnique({
+      where: { id },
+      include: { _count: { select: { participants: true } } },
+    });
     if (!tournament) throw new NotFoundException('Tournament not found.');
     if (tournament.status !== TournamentStatus.OPEN) throw new ConflictException('Registration is closed.');
+    if (tournament._count.participants >= tournament.maxParticipants) {
+      throw new ConflictException('This tournament is already full.');
+    }
 
     const account = await this.auth.account(userId);
     if (account.role !== Role.STUDENT) throw new ForbiddenException('Only students can join tournaments.');
-    const member = await this.database.client.classMember.findUnique({
-      where: { classId_userId: { classId: tournament.classId, userId } },
-      select: { userId: true },
-    });
-    if (!member) throw new ForbiddenException('Only members of the tournament class can join.');
+    if (tournament.classId) {
+      const member = await this.database.client.classMember.findUnique({
+        where: { classId_userId: { classId: tournament.classId, userId } },
+        select: { userId: true },
+      });
+      if (!member) throw new ForbiddenException('Only members of the tournament class can join.');
+    }
 
     await this.database.client.participant.createMany({
       data: [{ tournamentId: id, userId }],
@@ -111,6 +274,18 @@ export class TournamentsService {
     return this.database.client.participant.findUnique({
       where: { tournamentId_userId: { tournamentId: id, userId } },
     });
+  }
+
+  async leave(userId: string, id: string) {
+    const tournament = await this.database.client.tournament.findUnique({ where: { id } });
+    if (!tournament) throw new NotFoundException('Tournament not found.');
+    if (tournament.status !== TournamentStatus.OPEN) {
+      throw new ConflictException('You cannot leave a tournament after it has started.');
+    }
+    await this.database.client.participant.deleteMany({
+      where: { tournamentId: id, userId },
+    });
+    return { left: true };
   }
 
   async start(userId: string, id: string) {
@@ -126,9 +301,19 @@ export class TournamentsService {
     const ids = participants.map(({ userId: participantId }) => participantId);
     if (tournament.format === TournamentFormat.ROUND_ROBIN) {
       const rounds = roundRobin(ids);
-      await this.createRound(id, tournament as unknown as { baseSeconds: number; incSeconds: number; category: TimeControl['category'] }, rounds, 1);
+      await this.createRound(
+        id,
+        tournament as unknown as { baseSeconds: number; incSeconds: number; category: TimeControl['category'] },
+        rounds,
+        1,
+      );
     } else {
-      await this.createSwissRound(id, tournament as unknown as { baseSeconds: number; incSeconds: number; category: TimeControl['category'] }, ids, 1);
+      await this.createSwissRound(
+        id,
+        tournament as unknown as { baseSeconds: number; incSeconds: number; category: TimeControl['category'] },
+        ids,
+        1,
+      );
     }
     await this.database.client.tournament.update({
       where: { id },
@@ -153,13 +338,16 @@ export class TournamentsService {
       where: { tournamentId: id },
       select: { userId: true, points: true },
     });
-    const finalRound = tournament.format === TournamentFormat.ROUND_ROBIN
-      ? (participants.length % 2 === 0 ? participants.length - 1 : participants.length)
-      : Math.max(1, Math.ceil(Math.log2(participants.length)));
+    const finalRound =
+      tournament.format === TournamentFormat.ROUND_ROBIN
+        ? participants.length % 2 === 0
+          ? participants.length - 1
+          : participants.length
+        : Math.max(1, Math.ceil(Math.log2(participants.length)));
     if (tournament.currentRound >= finalRound) {
       await this.database.client.tournament.update({
         where: { id },
-        data: { status: TournamentStatus.FINISHED },
+        data: { status: TournamentStatus.FINISHED, finishedAt: new Date() },
       });
       return this.standings(id);
     }
@@ -196,6 +384,9 @@ export class TournamentsService {
       username: names.get(row.userId),
       points: row.points,
       buchholz: row.buchholz,
+      wins: row.wins,
+      draws: row.draws,
+      losses: row.losses,
     }));
   }
 
@@ -216,9 +407,11 @@ export class TournamentsService {
       }),
     ]);
     const points = new Map(participants.map((participant) => [participant.userId, participant.points]));
-    const previousPairs = new Set(previous.map(({ whiteId, blackId }) =>
-      [whiteId, blackId].sort().join('|'),
-    ));
+    const previousPairs = new Set(
+      previous
+        .filter((p): p is { whiteId: string; blackId: string } => p.blackId !== null)
+        .map(({ whiteId, blackId }) => [whiteId, blackId].sort().join('|')),
+    );
     const pairs = swissPairing(ids, points, previousPairs);
     await this.createRound(tournamentId, tournament, [pairs], round);
   }
@@ -230,7 +423,11 @@ export class TournamentsService {
     round: number,
   ) {
     const pairs = rounds[round - 1] ?? [];
-    const control: TimeControl = { base: tournament.baseSeconds, inc: tournament.incSeconds, category: tournament.category };
+    const control: TimeControl = {
+      base: tournament.baseSeconds,
+      inc: tournament.incSeconds,
+      category: tournament.category,
+    };
     for (const [whiteId, blackId] of pairs) {
       const pair = await this.database.client.tournamentPairing.upsert({
         where: {
@@ -273,9 +470,10 @@ export class TournamentsService {
     }
   }
 
-  private async requireOwner(userId: string, classId: string) {
+  private async requireOwner(userId: string, classId: string | null) {
     const account = await this.auth.account(userId);
     if (account.role !== Role.TEACHER) throw new ForbiddenException('Only teachers can manage tournaments.');
+    if (!classId) return;
     const owned = await this.database.client.class.findFirst({
       where: { id: classId, teacherId: userId },
       select: { id: true },
@@ -294,7 +492,7 @@ export class TournamentsService {
   private async requireVisible(userId: string, id: string) {
     const tournament = await this.database.client.tournament.findUnique({ where: { id } });
     if (!tournament) throw new NotFoundException('Tournament not found.');
-    if (tournament.creatorId === userId) return;
+    if (tournament.creatorId === userId || !tournament.classId) return;
     const member = await this.database.client.classMember.findUnique({
       where: { classId_userId: { classId: tournament.classId, userId } },
       select: { userId: true },

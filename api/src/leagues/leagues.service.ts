@@ -36,11 +36,17 @@ export class LeaguesService {
   }
 
   async list(userId: string) {
-    const memberships = await this.database.client.classMember.findMany({
-      where: { userId },
-      select: { classId: true },
-    });
-    const classIds = memberships.map(({ classId }) => classId);
+    const [memberships, ownedClasses] = await Promise.all([
+      this.database.client.classMember.findMany({
+        where: { userId },
+        select: { classId: true },
+      }),
+      this.database.client.class.findMany({
+        where: { teacherId: userId },
+        select: { id: true },
+      }),
+    ]);
+    const classIds = [...new Set([...memberships.map(({ classId }) => classId), ...ownedClasses.map(({ id }) => id)])];
     return this.database.client.league.findMany({
       where: {
         OR: [

@@ -15,10 +15,15 @@ export function epd(fen: string): string {
   return fen.split(' ').slice(0, 4).join(' ');
 }
 
+export function updateOpening(current: Opening, fen: string): Opening {
+  const hit = positions[epd(fen)];
+  if (!hit || (current.isGambit && !hit.isGambit)) return current;
+  return { title: hit.name, eco: hit.eco, isGambit: hit.isGambit, gambitName: hit.isGambit ? hit.name : null };
+}
+
 export function nameGame(moves: string[]): Opening {
   const chess = new Chess();
-  let deepest: OpeningPosition | null = null;
-  let deepestGambit: OpeningPosition | null = null;
+  let opening: Opening = { title: 'Free game', eco: null, isGambit: false, gambitName: null };
 
   for (const san of moves.slice(0, 30)) {
     try {
@@ -26,20 +31,8 @@ export function nameGame(moves: string[]): Opening {
     } catch {
       break;
     }
-    const hit = positions[epd(chess.fen())];
-    if (hit) {
-      deepest = hit;
-      if (hit.isGambit) deepestGambit = hit;
-    }
+    opening = updateOpening(opening, chess.fen());
   }
 
-  const picked = deepestGambit ?? deepest;
-  return picked
-    ? {
-        title: picked.name,
-        eco: picked.eco,
-        isGambit: !!deepestGambit,
-        gambitName: deepestGambit?.name ?? null,
-      }
-    : { title: 'Free game', eco: null, isGambit: false, gambitName: null };
+  return opening;
 }

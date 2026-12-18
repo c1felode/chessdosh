@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:3001";
 
 export const boards = {
   green: ["#eeeed2", "#769656"], blue: ["#e3ebf5", "#7896bd"],
@@ -53,4 +54,23 @@ export function useAppearance(): Appearance {
 export function saveAppearance(value: Appearance) {
   localStorage.setItem(key, JSON.stringify(value));
   window.dispatchEvent(new Event(event));
+}
+
+export async function syncAppearance(token: string, signal: AbortSignal) {
+  const previous = snapshot();
+  const response = await fetch(`${API_URL}/me/settings`, { headers: { Authorization: `Bearer ${token}` }, signal });
+  if (!response.ok) throw new Error("Settings unavailable");
+  const { settings } = await response.json();
+  if (!signal.aborted && previous === snapshot()) saveAppearance(settings ?? defaults);
+}
+
+export async function persistAppearance(value: Appearance, token?: string) {
+  if (token) {
+    const response = await fetch(`${API_URL}/me/settings`, {
+      method: "PUT", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify(value), signal: AbortSignal.timeout(7000),
+    });
+    if (!response.ok) throw new Error("Settings unavailable");
+  }
+  saveAppearance(value);
 }

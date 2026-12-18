@@ -39,7 +39,7 @@ function elo(before: number, opponent: number, score: number): number {
 
 @Injectable()
 export class GameResultsService {
-  constructor(private readonly database: DatabaseService) {}
+  constructor(private readonly database: DatabaseService) { }
 
   async save(game: CompletedGame): Promise<RatingChanges | null> {
     const { id, players, control } = game;
@@ -55,34 +55,36 @@ export class GameResultsService {
       }
 
       const ratings = control.category === Category.CLASSICAL ? null : await this.updateRatings(tx, game);
-      await tx.game.create({ data: {
-        id, whiteId, blackId,
-        category: control.category,
-        baseSeconds: control.base,
-        incSeconds: control.inc,
-        result: resultToDb[game.result],
-        termination: game.termination,
-        fen: game.fen,
-        pgn: game.pgn,
-        moves: game.moves,
-        lastFrom: game.lastMove?.from,
-        lastTo: game.lastMove?.to,
-        lastPromotion: game.lastMove?.promotion,
-        openingTitle: game.opening.title,
-        openingEco: game.opening.eco,
-        openingIsGambit: game.opening.isGambit,
-        gambitName: game.opening.gambitName,
-        tournamentId: game.tournamentId,
-        round: game.round,
-        whiteClockMs: game.clocks.w,
-        blackClockMs: game.clocks.b,
-        whiteRatingBefore: ratings?.w.before,
-        whiteRatingAfter: ratings?.w.after,
-        blackRatingBefore: ratings?.b.before,
-        blackRatingAfter: ratings?.b.after,
-        createdAt: new Date(game.createdAt),
-        endedAt: new Date(game.endedAt),
-      } });
+      await tx.game.create({
+        data: {
+          id, whiteId, blackId,
+          category: control.category,
+          baseSeconds: control.base,
+          incSeconds: control.inc,
+          result: resultToDb[game.result],
+          termination: game.termination,
+          fen: game.fen,
+          pgn: game.pgn,
+          moves: game.moves,
+          lastFrom: game.lastMove?.from,
+          lastTo: game.lastMove?.to,
+          lastPromotion: game.lastMove?.promotion,
+          openingTitle: game.opening.title,
+          openingEco: game.opening.eco,
+          openingIsGambit: game.opening.isGambit,
+          gambitName: game.opening.gambitName,
+          tournamentId: game.tournamentId,
+          round: game.round,
+          whiteClockMs: game.clocks.w,
+          blackClockMs: game.clocks.b,
+          whiteRatingBefore: ratings?.w.before,
+          whiteRatingAfter: ratings?.w.after,
+          blackRatingBefore: ratings?.b.before,
+          blackRatingAfter: ratings?.b.after,
+          createdAt: new Date(game.createdAt),
+          endedAt: new Date(game.endedAt),
+        }
+      });
       if (game.opening.isGambit && game.opening.gambitName) {
         for (const playerId of [whiteId, blackId]) {
           await tx.gambitSeen.upsert({
@@ -114,10 +116,18 @@ export class GameResultsService {
     const opening = game.openingTitle
       ? { title: game.openingTitle, eco: game.openingEco, isGambit: game.openingIsGambit, gambitName: game.gambitName }
       : nameGame(game.moves);
+    const ratings = await this.database.client.rating.findMany({
+      where: { userId: { in: [game.whiteId, game.blackId] }, category: game.category as (typeof ratedCategories)[number] },
+      select: { userId: true, value: true },
+    });
     const state: GameSnapshot = {
       id: game.id,
       status: 'FINISHED',
       players: { w: game.white, b: game.black },
+      ratings: {
+        w: ratings.find((rating) => rating.userId === game.whiteId)?.value ?? null,
+        b: ratings.find((rating) => rating.userId === game.blackId)?.value ?? null,
+      },
       control: { base: game.baseSeconds, inc: game.incSeconds, category: game.category },
       fen: game.fen,
       turn: game.fen.split(' ')[1] === 'b' ? 'b' : 'w',
@@ -253,17 +263,26 @@ export class GameResultsService {
     });
     const results = new Map(games.map((row) => [row.id, row.result]));
     const points = new Map<string, number>();
+
     for (const pairing of pairings) {
       points.set(pairing.whiteId, points.get(pairing.whiteId) ?? 0);
-      points.set(pairing.blackId, points.get(pairing.blackId) ?? 0);
+
+      // BYE pairing (no black opponent) -> white gets a free win
+      if (!pairing.blackId) {
+        points.set(pairing.whiteId, (points.get(pairing.whiteId) ?? 0) + (arena ? 2 : 1));
+        continue;
+      }
+
+      const blackId = pairing.blackId;
+      points.set(blackId, points.get(blackId) ?? 0);
       const result = pairing.gameId ? results.get(pairing.gameId) : undefined;
       if (result === GameResult.WHITE_WIN) {
         points.set(pairing.whiteId, (points.get(pairing.whiteId) ?? 0) + (arena ? 2 : 1));
       } else if (result === GameResult.BLACK_WIN) {
-        points.set(pairing.blackId, (points.get(pairing.blackId) ?? 0) + (arena ? 2 : 1));
+        points.set(blackId, (points.get(blackId) ?? 0) + (arena ? 2 : 1));
       } else if (result === GameResult.DRAW) {
         points.set(pairing.whiteId, (points.get(pairing.whiteId) ?? 0) + (arena ? 1 : 0.5));
-        points.set(pairing.blackId, (points.get(pairing.blackId) ?? 0) + (arena ? 1 : 0.5));
+        points.set(blackId, (points.get(blackId) ?? 0) + (arena ? 1 : 0.5));
       }
     }
 
@@ -274,7 +293,8 @@ export class GameResultsService {
     for (const participant of participants) {
       const opponentIds = pairings
         .filter((pairing) => pairing.whiteId === participant.userId || pairing.blackId === participant.userId)
-        .map((pairing) => pairing.whiteId === participant.userId ? pairing.blackId : pairing.whiteId);
+        .map((pairing) => (pairing.whiteId === participant.userId ? pairing.blackId : pairing.whiteId))
+        .filter((id): id is string => id !== null);
       const buchholz = opponentIds.reduce((sum, opponentId) => sum + (points.get(opponentId) ?? 0), 0);
       await tx.participant.update({
         where: { tournamentId_userId: { tournamentId: game.tournamentId!, userId: participant.userId } },

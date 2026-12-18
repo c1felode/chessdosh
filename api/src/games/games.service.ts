@@ -156,6 +156,12 @@ export class GamesService implements OnModuleDestroy {
     room.acceptDraw(color, now);
     return this.end(room, now);
   }
+  declineDraw(id: string, userId: string) {
+    const now = performance.now();
+    const { room, color } = this.forPlayer(id, userId, now);
+    room.declineDraw(color);
+    return this.publish('game:state', room, now);
+  }
 
   rematch(id: string, userId: string) {
     const now = performance.now();

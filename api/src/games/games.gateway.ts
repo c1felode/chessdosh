@@ -30,6 +30,7 @@ type ServerEvents = Record<GameEvent, (state: GameSnapshot) => void> & {
   'challenge:received': (challenge: Challenge) => void;
   'chat:quick': (message: QuickChat) => void;
   'presence:update': (presence: { userId: string; online: boolean }) => void;
+  'draw:declined': (payload: { game: GameSnapshot; offeredBy: 'w' | 'b' | null }) => void;
 };
 type Challenge = { id: string; from: Player; to: Player; control: { base: number; inc: number; category: string }; expiresAt: number };
 type QuickChat = { gameId: string; phraseId: string; text: string; from: Player };
@@ -91,7 +92,7 @@ export class GamesGateway implements OnGatewayInit<GameServer>, OnGatewayConnect
     private readonly classes: ClassesService,
     private readonly database: DatabaseService,
     private readonly friends: FriendsService,
-  ) {}
+  ) { }
 
   afterInit(server: GameServer): void {
     this.server = server;
@@ -316,6 +317,18 @@ export class GamesGateway implements OnGatewayInit<GameServer>, OnGatewayConnect
   @SubscribeMessage('draw:accept')
   acceptDraw(@ConnectedSocket() socket: GameSocket, @MessageBody() body: unknown) {
     return this.withGame(socket, () => this.games.acceptDraw(this.roomPayload(body).gameId, socket.data.player.id));
+  }
+
+  @SubscribeMessage('draw:decline')
+  declineDraw(@ConnectedSocket() socket: GameSocket, @MessageBody() body: unknown) {
+    return this.withGame(socket, () => {
+      const { gameId } = this.roomPayload(body);
+      const before = this.games.getLive(gameId, socket.data.player.id);
+      const offeredBy = before.drawOfferedBy;
+      const game = this.games.declineDraw(gameId, socket.data.player.id);
+      this.server?.to(socketRoom(gameId)).emit('draw:declined', { game, offeredBy });
+      return game;
+    });
   }
 
   private async classMemberIds(classId: string): Promise<Set<string>> {

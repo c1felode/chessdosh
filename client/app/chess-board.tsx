@@ -2,18 +2,10 @@
 
 import type { Chess, Color, Square } from "chess.js";
 import { useTranslations } from "next-intl";
-import { Chessboard } from "react-chessboard";
-import { useState, useSyncExternalStore, type CSSProperties } from "react";
+import { Chessboard, defaultPieces } from "react-chessboard";
+import { useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { Button } from "./ui/button";
 import { boards, useAppearance, type Appearance } from "./appearance";
-
-const glyphs = {
-  wK: "♔", wQ: "♕", wR: "♖", wB: "♗", wN: "♘", wP: "♙",
-  bK: "♚", bQ: "♛", bR: "♜", bB: "♝", bN: "♞", bP: "♟",
-};
-const pieces = Object.fromEntries(Object.entries(glyphs).map(([name, glyph]) => [name, () => (
-  <span className="chess-piece" aria-hidden="true">{glyph}</span>
-)]));
 
 const promotions = ["q", "r", "b", "n"] as const;
 const reducedMotion = "(prefers-reduced-motion: reduce)";
@@ -26,14 +18,18 @@ function subscribeMotion(listener: () => void) {
 }
 
 export type BoardMove = { from: Square; to: Square; promotion?: (typeof promotions)[number] };
+type MoveAnnotation = { square: Square; grade: string; label: string; mark: ReactNode; key: string };
 
-export function ChessBoard({ chess, onMove, canMove, color = "w", lastMove, preview }: {
+export function ChessBoard({ chess, onMove, canMove, color = "w", lastMove, preview, moveAnnotation, onPremove, premove }: {
   chess: Chess;
   onMove: (move: BoardMove) => void;
   canMove: boolean;
   color?: Color;
   lastMove?: { from: string; to: string } | null;
   preview?: Appearance;
+  moveAnnotation?: MoveAnnotation;
+  onPremove?: (move: BoardMove) => void;
+  premove?: BoardMove | null;
 }) {
   const saved = useAppearance();
   const appearance = preview ?? saved;
@@ -43,10 +39,11 @@ export function ChessBoard({ chess, onMove, canMove, color = "w", lastMove, prev
   const [promotion, setPromotion] = useState<{ fen: string; move: BoardMove } | null>(null);
   const reduce = useSyncExternalStore(subscribeMotion, () => window.matchMedia(reducedMotion).matches, () => false);
   const fen = chess.fen();
-  const pendingPromotion = canMove && promotion?.fen === fen ? promotion.move : null;
-  const canPlay = canMove && !pendingPromotion;
+  const interactive = canMove || !!onPremove;
+  const pendingPromotion = interactive && promotion?.fen === fen ? promotion.move : null;
+  const canPlay = interactive && !pendingPromotion;
   const selected = canPlay && selection?.fen === fen ? selection.square : null;
-  const legalSquares = new Set(selected ? chess.moves({ square: selected, verbose: true }).map(({ to }) => to) : []);
+  const legalSquares = new Set(selected && canMove ? chess.moves({ square: selected, verbose: true }).map(({ to }) => to) : []);
   const squareStyles: Record<string, CSSProperties> = {};
 
   if (lastMove && appearance.last) {
@@ -59,9 +56,28 @@ export function ChessBoard({ chess, onMove, canMove, color = "w", lastMove, prev
     if (king) squareStyles[king.square] = { backgroundImage: "radial-gradient(var(--hl-check), transparent 78%)" };
   }
   if (selected) squareStyles[selected] = { ...squareStyles[selected], boxShadow: "inset 0 0 0 3px var(--accent)" };
+  for (const square of legalSquares) {
+    squareStyles[square] = { ...squareStyles[square], backgroundImage: "radial-gradient(circle, rgb(39 44 36 / 38%) 18%, transparent 20%)" };
+  }
+  if (premove) for (const square of [premove.from, premove.to]) {
+    squareStyles[square] = { ...squareStyles[square], boxShadow: "inset 0 0 0 3px var(--info, #57a9ea)" };
+  }
+
+  function submit(move: BoardMove) {
+    if (canMove) onMove(move);
+    else onPremove?.(move);
+  }
 
   function tryMove(from: Square, to: Square): boolean {
     if (!canPlay || chess.get(from)?.color !== color) return false;
+    if (!canMove) {
+      setSelection(null);
+      if (from === to || chess.get(to)?.color === color) return false;
+      if (chess.get(from)?.type === "p" && to[1] === (color === "w" ? "8" : "1")) {
+        setPromotion({ fen, move: { from, to } });
+      } else submit({ from, to });
+      return false;
+    }
     const move = chess.moves({ square: from, verbose: true }).find((candidate) => candidate.to === to);
     setSelection(null);
     if (!move) return false;
@@ -69,7 +85,7 @@ export function ChessBoard({ chess, onMove, canMove, color = "w", lastMove, prev
       setPromotion({ fen, move: { from, to } });
       return false;
     }
-    onMove({ from, to });
+    submit({ from, to });
     return true;
   }
 
@@ -92,7 +108,7 @@ export function ChessBoard({ chess, onMove, canMove, color = "w", lastMove, prev
         <Chessboard options={{
           position: fen,
           boardOrientation: color === "w" ? "white" : "black",
-          pieces,
+          pieces: defaultPieces,
           lightSquareStyle: { background: light },
           darkSquareStyle: { background: dark },
           lightSquareNotationStyle: { color: "var(--board-ink)" },
@@ -118,6 +134,11 @@ export function ChessBoard({ chess, onMove, canMove, color = "w", lastMove, prev
             <div className="board-square-content" style={squareStyles[square]}>
               {children}
               {appearance.legal && isSquare(square) && legalSquares.has(square) && <span className="board-legal" aria-hidden="true" />}
+              {moveAnnotation?.square === square && <span key={moveAnnotation.key}
+                className={`board-move-annotation grade-${moveAnnotation.grade}`}
+                title={moveAnnotation.label} aria-label={`${moveAnnotation.label} bahosi`} role="img">
+                {moveAnnotation.mark}
+              </span>}
               {canPlay && appearance.motion !== "drag" && <button
                 type="button"
                 className="board-keyboard-target"
@@ -137,7 +158,7 @@ export function ChessBoard({ chess, onMove, canMove, color = "w", lastMove, prev
         <div className="online-controls promotion-picker" aria-label={t("promotion")}>
           {promotions.map((piece) => <Button key={piece} onClick={() => {
             setPromotion(null);
-            onMove({ ...pendingPromotion, promotion: piece });
+            submit({ ...pendingPromotion, promotion: piece });
           }}>{t(piece)}</Button>)}
           <Button variant="secondary" onClick={() => setPromotion(null)}>{t("cancel")}</Button>
         </div>

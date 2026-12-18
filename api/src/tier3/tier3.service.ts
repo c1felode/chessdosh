@@ -135,7 +135,7 @@ export class Tier3Service {
   async getPlayoff(userId: string, tournamentId: string) {
     const tournament = await this.database.client.tournament.findUnique({ where: { id: tournamentId } });
     if (!tournament) throw new NotFoundException('Tournament not found.');
-    if (tournament.creatorId !== userId) {
+    if (tournament.creatorId !== userId && tournament.classId) {
       const member = await this.database.client.classMember.findUnique({
         where: { classId_userId: { classId: tournament.classId, userId } },
         select: { userId: true },

@@ -12,6 +12,7 @@ import { LeaguesModule } from './leagues/leagues.module';
 import { AcademyModule } from './academy/academy.module';
 import { Tier3Module } from './tier3/tier3.module';
 import { HealthController } from './health.controller';
+import { AdminController } from './admin/admin.controller';
 
-@Module({ imports: [DatabaseModule, AuthModule, ClassesModule, GamesModule, GambitsModule, CoachModule, TournamentsModule, FriendsModule, FairPlayModule, LeaguesModule, AcademyModule, Tier3Module], controllers: [HealthController] })
-export class AppModule {}
+@Module({ controllers: [HealthController, AdminController], imports: [DatabaseModule, AuthModule, ClassesModule, GamesModule, GambitsModule, CoachModule, TournamentsModule, FriendsModule, FairPlayModule, LeaguesModule, AcademyModule, Tier3Module] })
+export class AppModule { }

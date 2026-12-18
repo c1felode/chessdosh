@@ -132,6 +132,7 @@ model Game {
   fen               String
   pgn               String
   moves             String[]
+  moveDurationsMs   Int[]           @default([])
   lastFrom          String?
   lastTo            String?
   lastPromotion     String?
@@ -154,6 +155,36 @@ model Game {
   @@index([blackId, endedAt])
 }
 
+model LessonProgress {
+  userId      String
+  lessonId    String
+  completedAt DateTime @default(now())
+
+  @@id([userId, lessonId])
+  @@index([userId])
+}
+
+model PuzzleProgress {
+  userId    String
+  puzzleId  String
+  solved    Boolean   @default(false)
+  attempts  Int       @default(0)
+  solvedAt  DateTime?
+  updatedAt DateTime  @updatedAt
+
+  @@id([userId, puzzleId])
+  @@index([userId, solved])
+}
+
+model PuzzleStats {
+  userId      String   @id
+  rating      Int      @default(800)
+  streak      Int      @default(0)
+  bestStreak  Int      @default(0)
+  solvedCount Int      @default(0)
+  updatedAt   DateTime @updatedAt
+}
+
 model CoachCache {
   key       String   @id
   lang      Language
@@ -163,8 +194,8 @@ model CoachCache {
 }
 
 model CoachExplanation {
-  gameId String
-  userId String
+  gameId    String
+  userId    String
   createdAt DateTime @default(now())
 
   @@id([gameId, userId, createdAt])
@@ -172,41 +203,56 @@ model CoachExplanation {
 }
 
 model Tournament {
-  id           String           @id @default(cuid())
-  name         String
-  creatorId    String
-  classId      String
-  format       TournamentFormat @default(ROUND_ROBIN)
-  status       TournamentStatus @default(OPEN)
-  baseSeconds  Int
-  incSeconds   Int
-  category     Category
-  currentRound Int              @default(0)
-  createdAt    DateTime         @default(now())
-  participants Participant[]
-  pairings     TournamentPairing[]
+  id              String              @id @default(cuid())
+  name            String
+  creatorId       String
+  classId         String?
+  format          TournamentFormat    @default(ROUND_ROBIN)
+  status          TournamentStatus    @default(OPEN)
+  baseSeconds     Int
+  incSeconds      Int
+  category        Category
+  maxParticipants Int                 @default(16)
+  bestOf          Int                 @default(1)
+  totalRounds     Int?
+  currentRound    Int                 @default(0)
+  createdAt       DateTime            @default(now())
+  finishedAt      DateTime?
+  participants    Participant[]
+  pairings        TournamentPairing[]
+
+  @@index([status, createdAt])
+  @@index([classId])
 }
 
 model Participant {
   tournamentId String
   userId       String
-  points       Float       @default(0)
-  buchholz     Float       @default(0)
-  tournament   Tournament  @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  points       Float      @default(0)
+  buchholz     Float      @default(0)
+  wins         Int        @default(0)
+  draws        Int        @default(0)
+  losses       Int        @default(0)
+  hasBye       Boolean    @default(false)
+  tournament   Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
 
   @@id([tournamentId, userId])
   @@index([userId])
 }
 
 model TournamentPairing {
-  id             String   @id @default(cuid())
-  tournamentId   String
-  round          Int
-  whiteId        String
-  blackId        String
-  gameId         String?
-  resultApplied  Boolean  @default(false)
-  tournament     Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  id            String     @id @default(cuid())
+  tournamentId  String
+  round         Int
+  whiteId       String
+  blackId       String?
+  whiteWins     Int        @default(0)
+  blackWins     Int        @default(0)
+  draws         Int        @default(0)
+  winnerId      String?
+  gameId        String?
+  resultApplied Boolean    @default(false)
+  tournament    Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
 
   @@unique([tournamentId, round, whiteId, blackId])
   @@index([tournamentId, round])
@@ -214,11 +260,11 @@ model TournamentPairing {
 }
 
 model GambitSeen {
-  userId    String
-  gambit    String
-  count     Int      @default(1)
-  firstAt   DateTime @default(now())
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId  String
+  gambit  String
+  count   Int      @default(1)
+  firstAt DateTime @default(now())
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([userId, gambit])
   @@index([gambit])
@@ -238,10 +284,10 @@ model FairPlayFlag {
 }
 
 model League {
-  id        String        @id @default(cuid())
+  id        String           @id @default(cuid())
   name      String
   kind      LeagueKind
-  status    LeagueStatus   @default(ACTIVE)
+  status    LeagueStatus     @default(ACTIVE)
   classId   String?
   startsAt  DateTime
   endsAt    DateTime
@@ -254,11 +300,11 @@ model League {
 model LeagueStanding {
   leagueId String
   userId   String
-  points   Float     @default(0)
-  wins     Int       @default(0)
-  draws    Int       @default(0)
-  losses   Int       @default(0)
-  league   League    @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+  points   Float  @default(0)
+  wins     Int    @default(0)
+  draws    Int    @default(0)
+  losses   Int    @default(0)
+  league   League @relation(fields: [leagueId], references: [id], onDelete: Cascade)
 
   @@id([leagueId, userId])
   @@index([leagueId, points])
@@ -266,24 +312,24 @@ model LeagueStanding {
 }
 
 model Friendship {
-  id       String       @id @default(cuid())
-  userId   String
-  friendId String
-  status   FriendStatus @default(PENDING)
-  createdAt DateTime    @default(now())
+  id        String       @id @default(cuid())
+  userId    String
+  friendId  String
+  status    FriendStatus @default(PENDING)
+  createdAt DateTime     @default(now())
 
   @@unique([userId, friendId])
   @@index([friendId, status])
 }
 
 model Homework {
-  id        String          @id @default(cuid())
+  id        String             @id @default(cuid())
   classId   String
   title     String
   puzzleIds String[]
   lessonIds String[]
   dueAt     DateTime
-  createdAt DateTime        @default(now())
+  createdAt DateTime           @default(now())
   progress  HomeworkProgress[]
 
   @@index([classId, dueAt])
@@ -318,12 +364,12 @@ model GameSaveOutbox {
 }
 
 model TelegramLink {
-  userId    String   @id
-  chatId    String
-  username  String?
+  userId           String   @id
+  chatId           String
+  username         String?
   verificationCode String?
-  verified  Boolean  @default(false)
-  createdAt DateTime @default(now())
+  verified         Boolean  @default(false)
+  createdAt        DateTime @default(now())
 }
 
 model BoardScan {
@@ -338,7 +384,7 @@ model BoardScan {
 }
 
 model School {
-  id        String @id @default(cuid())
+  id        String   @id @default(cuid())
   name      String
   city      String?
   adminIds  String[]
@@ -348,12 +394,12 @@ model School {
 }
 
 model InterSchoolTournament {
-  id        String   @id @default(cuid())
+  id        String                @id @default(cuid())
   name      String
   schoolIds String[]
-  status    String   @default("UPCOMING")
+  status    String                @default("UPCOMING")
   startsAt  DateTime
-  createdAt DateTime @default(now())
+  createdAt DateTime              @default(now())
   standings InterSchoolStanding[]
 
   @@index([status, startsAt])
@@ -362,10 +408,10 @@ model InterSchoolTournament {
 model InterSchoolStanding {
   tournamentId String
   schoolId     String
-  points       Float    @default(0)
-  wins         Int      @default(0)
-  draws        Int      @default(0)
-  losses       Int      @default(0)
+  points       Float                 @default(0)
+  wins         Int                   @default(0)
+  draws        Int                   @default(0)
+  losses       Int                   @default(0)
   tournament   InterSchoolTournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
 
   @@id([tournamentId, schoolId])
@@ -373,7 +419,7 @@ model InterSchoolStanding {
 }
 
 model InterSchoolResult {
-  id           String @id @default(cuid())
+  id           String   @id @default(cuid())
   tournamentId String
   matchId      String
   schoolId     String
@@ -385,14 +431,28 @@ model InterSchoolResult {
 }
 
 model InterSchoolMatch {
-  id           String @id @default(cuid())
+  id           String   @id @default(cuid())
   tournamentId String
   matchId      String
   schoolAId    String
   schoolBId    String
-  status       String @default("OPEN")
+  status       String   @default("OPEN")
   createdAt    DateTime @default(now())
 
   @@unique([tournamentId, matchId])
   @@index([tournamentId, status])
+}
+
+model UserSettings {
+  userId    String   @id
+  data      Json
+  updatedAt DateTime @updatedAt
+}
+
+model Puzzle {
+  id       String   @id @default(cuid())
+  title    String
+  fen      String
+  solution String[]
+  rating   Int
 }

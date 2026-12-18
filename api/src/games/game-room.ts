@@ -2,7 +2,8 @@ import { BadRequestException, ConflictException, ForbiddenException } from '@nes
 import { Chess } from 'chess.js';
 import type { Color, Move, Square } from 'chess.js';
 import type { MoveInput, TimeControl } from './game-input';
-import { nameGame } from './openings';
+import { nameGame, updateOpening } from './openings';
+import type { Opening } from './openings';
 
 export interface Player {
   id: string;
@@ -116,7 +117,7 @@ export class GameRoom {
     this.turnStartedAt = now;
     this.lastMove = { from: move.from, to: move.to, san: move.san, promotion: move.promotion };
     this.moves.push(move.san);
-    this.opening = nameGame(this.moves);
+    if (this.moves.length <= 30) this.opening = updateOpening(this.opening, this.chess.fen());
     if (this.drawOfferedBy === opposite(color)) this.drawOfferedBy = null;
 
     if (this.chess.isCheckmate()) this.finish(winFor(color), 'checkmate', now);
@@ -148,6 +149,13 @@ export class GameRoom {
     }
     this.finish('1/2-1/2', 'agreement', now);
   }
+  declineDraw(color: Color): void {
+    this.requireActive();
+    if (this.drawOfferedBy !== opposite(color)) {
+      throw new ForbiddenException('There is no draw offer from your opponent.');
+    }
+    this.drawOfferedBy = null;
+  }
 
   completedGame(now: number): CompletedGame | null {
     const outcome = this.outcome;
@@ -162,11 +170,19 @@ export class GameRoom {
     };
   }
 
-  snapshot(now: number) {
+  snapshot(now: number): {
+    id: string; status: Status; players: { w: Player; b: Player | null }; ratings: { w: number | null; b: number | null };
+    control: TimeControl; fen: string; turn: Color; clocks: Record<Color, number>; clockRunning: boolean; serverTime: number;
+    moves: string[]; lastMove: LastMove | null; drawOfferedBy: Color | null; rematchOfferedBy: Color | null;
+    rematchId: string | null; saveStatus: SaveStatus | null; ratingChanges: RatingChanges | null; opening: Opening;
+    tournamentId: string | null; round: number | null; result: Result | null; termination: Termination | null;
+    createdAt: number; endedAt: number | null;
+  } {
     return {
       id: this.id,
       status: this.status,
       players: { w: this.white, b: this.black },
+      ratings: { w: null, b: null },
       control: this.control,
       fen: this.chess.fen(),
       turn: this.chess.turn(),

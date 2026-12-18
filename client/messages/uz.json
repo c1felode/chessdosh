@@ -1,0 +1,67 @@
+{
+  "theme": {
+    "light": "Yorug‘ mavzu",
+    "dark": "Qorong‘i mavzu"
+  },
+  "settings": {
+    "title": "Sozlamalar",
+    "back": "Bosh sahifa",
+    "appearance": "Taxta va donalar",
+    "board": "Taxta mavzusi",
+    "pieces": "Donalar uslubi",
+    "preset": "Tayyor uslub",
+    "custom": "O‘zim tanlayman",
+    "coords": "Koordinatalar",
+    "inside": "Ichkarida",
+    "outside": "Tashqarida",
+    "off": "Yashirin",
+    "last": "Oxirgi yurishni ajratish",
+    "legal": "Mumkin bo‘lgan yurishlarni ko‘rsatish",
+    "motion": "Yurish usuli",
+    "both": "Bosish va sudrash",
+    "click": "Faqat bosish",
+    "drag": "Faqat sudrash",
+    "save": "Saqlash",
+    "cancel": "Bekor qilish",
+    "saved": "Sozlamalar ushbu qurilmada saqlandi.",
+    "failed": "Sozlamalarni saqlab bo‘lmadi.",
+    "preview": "Ko‘rinishi",
+    "boards": {
+      "green": "Yashil",
+      "blue": "Ko‘k",
+      "brown": "Jigarrang",
+      "grey": "Kulrang",
+      "beige": "Bej",
+      "red": "Qizil",
+      "purple": "Binafsha",
+      "night": "Grafit",
+      "oak": "Eman",
+      "stone": "Tosh",
+      "marble": "Marmar",
+      "metal": "Metall"
+    },
+    "piecesList": {
+      "classic": "Klassik",
+      "volume": "Hajmli",
+      "outline": "Kontur",
+      "cartoon": "Multfilm",
+      "wood": "Yog‘och",
+      "neon": "Neon"
+    },
+    "presetList": {
+      "classic": "Klassik",
+      "school": "Maktab",
+      "night": "Tun",
+      "wood": "Yog‘och"
+    }
+  },
+  "board": {
+    "label": "Shaxmat taxtasi",
+    "promotion": "Piyodani almashtirish",
+    "q": "Farzin",
+    "r": "Rux",
+    "b": "Fil",
+    "n": "Ot",
+    "cancel": "Bekor qilish"
+  }
+}
